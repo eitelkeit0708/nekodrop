@@ -6,6 +6,8 @@
 !/.claude/agents/
 /app/*/bin/
 /app/*/obj/
+/sdk/plugin-dotnet/*/bin/
+/sdk/plugin-dotnet/*/obj/
 
 __pycache__/
 *.pyc

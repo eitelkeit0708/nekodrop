@@ -11,8 +11,7 @@ on:
     paths:
       - '.github/workflows/build.yml'
       - 'driver/regproxy/regproxy_ioctl.h'
-      - 'mtradio/src/dma.cpp'
-      - 'mtradio/src/dma.h'
+      - 'radiocommon/**'
       - 'iwxradio/src/**'
       - 'rtw89radio/**'
       - 'scripts/build-radio-rtw89.ps1'

@@ -13,6 +13,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NekoDrop", "app\client\Neko
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FlClashLink", "app\flclash-link\FlClashLink.csproj", "{B4C56D24-7D1E-4337-9B2E-12F6A8C10004}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NekoDrop.PluginSdk", "sdk\plugin-dotnet\NekoDrop.PluginSdk\NekoDrop.PluginSdk.csproj", "{B4C56D24-7D1E-4337-9B2E-12F6A8C10006}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NekoDrop.PluginSdk.Tests", "sdk\plugin-dotnet\NekoDrop.PluginSdk.Tests\NekoDrop.PluginSdk.Tests.csproj", "{B4C56D24-7D1E-4337-9B2E-12F6A8C10007}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -39,5 +43,13 @@ Global
 		{B4C56D24-7D1E-4337-9B2E-12F6A8C10004}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B4C56D24-7D1E-4337-9B2E-12F6A8C10004}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B4C56D24-7D1E-4337-9B2E-12F6A8C10004}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B4C56D24-7D1E-4337-9B2E-12F6A8C10006}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B4C56D24-7D1E-4337-9B2E-12F6A8C10006}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B4C56D24-7D1E-4337-9B2E-12F6A8C10006}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B4C56D24-7D1E-4337-9B2E-12F6A8C10006}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B4C56D24-7D1E-4337-9B2E-12F6A8C10007}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B4C56D24-7D1E-4337-9B2E-12F6A8C10007}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B4C56D24-7D1E-4337-9B2E-12F6A8C10007}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B4C56D24-7D1E-4337-9B2E-12F6A8C10007}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal
