@@ -42,7 +42,6 @@ public enum ChipKind
 /// <summary>What a card's start needs. Chip modules adapt it; the vendor backend turns it into a command line.</summary>
 /// <param name="Profile">the card (CardCatalog): IDs, capabilities, and RadioFamily when chosen by hand</param>
 /// <param name="Channel">the AWDL channel to start on (6, 44 or 149)</param>
-/// <param name="Kernel">nekodrop-wlan.sys owns the card (Intel only)</param>
 /// <param name="Country">two letters learned from a peer or a network, "" if none</param>
 /// <param name="StaConf">the Wi-Fi station's config file (Concurrent mode), or null</param>
 /// <param name="Aggregate">A-MPDU sending (always true from the service since 0.1.35)</param>
@@ -51,7 +50,7 @@ public enum ChipKind
 /// <param name="BtCoexBalanced">balanced Bluetooth coexistence (always true from the service since 0.1.37)</param>
 /// <param name="HighThroughput">the high-throughput setting (radio --he80, awdld -H)</param>
 /// <param name="Ax201SofNarrow149">AX201 SoF/HR2 runs channel 149 at 20 MHz (on unless opted out)</param>
-public sealed record RadioStart(AdapterProfile Profile, int Channel, bool Kernel, string Country, string? StaConf,
+public sealed record RadioStart(AdapterProfile Profile, int Channel, string Country, string? StaConf,
                                 bool Aggregate, bool FastUnlock, bool CoexPlan = false, bool BtCoexBalanced = false,
                                 bool HighThroughput = false, bool Ax201SofNarrow149 = false)
 {

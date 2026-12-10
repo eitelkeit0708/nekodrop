@@ -46,7 +46,6 @@
 #include "iwx.h"
 #include "wifi_sta.h"
 #include "pipe_server.h"
-#include "kdev.h"
 #include "radio_backend.h"
 
 #include <optional>
@@ -98,9 +97,6 @@ struct Options {
   /* Test mode: serve the pipe without touching the card, and report what the
    * client sends. Checks the radio link against awdld with no hardware. */
   bool no_card = false;
-  /* --kernel: the card runs nekodrop-wlan.sys (Windows keeps its Wi-Fi);
-   * AWDL goes through the driver's NekodropAwdl interface. */
-  bool kernel = false;
   /* --pcap FILE: every received frame, with radiotap, for Wireshark. */
   std::string pcap;
   /* --tx-window N (experimental "faster sending"): AWDL unicast frames kept in
@@ -172,7 +168,6 @@ bool parse_options(int argc, char **argv, Options &o) {
     } else if (a == "--data-rate") o.fixed_rate = parse_rate(value(), o.data_rate);
     else if (a == "--verbose") o.dev.verbose = true;
     else if (a == "--no-card") o.no_card = true;
-    else if (a == "--kernel") o.kernel = true;
     else if (a == "--pcap") o.pcap = value();
     else if (a == "--sta-config") o.sta_config = value();
     else if (a == "--retries" || a == "--capture") value();
@@ -487,8 +482,7 @@ int main(int argc, char **argv) {
       return;
     }
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-    /* The same AWDL engine on either backend: the user-mode hardware layer,
-     * or the kernel driver's listener (--kernel). */
+    /* Run the AWDL engine on the user-mode Intel hardware backend. */
     const auto run = [&](auto &dev) {
     /* What this backend can do (radio_backend.h), instead of asking whether
      * it is IwxDevice: every call outside the core listener sits under
@@ -2200,13 +2194,8 @@ int main(int argc, char **argv) {
       log_line("device stop did not complete cleanly; a PnP restart is required");
     }
     };
-    if (opt.kernel) {
-      KernelDevice kdev(log_line);
-      run(kdev);
-    } else {
-      IwxDevice idev(log_line);
-      run(idev);
-    }
+    IwxDevice idev(log_line);
+    run(idev);
     g_stop = true;
   });
 

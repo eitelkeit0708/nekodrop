@@ -9,18 +9,17 @@ namespace NekoDrop.Service;
 /// <param name="SupportsConcurrentWifi">the radio runs a Wi-Fi station beside AWDL (mode Concurrent)</param>
 /// <param name="SupportsFastSend">the radio takes --tx-window (experimental faster sending)</param>
 /// <param name="SupportsAggregate">the radio takes --aggregate (A-MPDU sending, always on since 0.1.35)</param>
-/// <param name="SupportsKernelDriver">nekodrop-wlan.sys can own the card (Windows' Wi-Fi and AWDL on one driver)</param>
 /// <param name="MinBarBytes">the smallest register BAR the register proxy must map (driver/regproxy MIN_BAR_LEN)</param>
 /// <param name="StationOn24GHz">the radio's station joins 2.4 GHz networks too; without it a dual-band
 /// network is joined at its 5 GHz access point</param>
 public sealed record AdapterCapabilities(bool SupportsConcurrentWifi, bool SupportsFastSend, bool SupportsAggregate,
-                                         bool SupportsKernelDriver, uint MinBarBytes, bool StationOn24GHz = true)
+                                         uint MinBarBytes, bool StationOn24GHz = true)
 {
     /// <summary>
     /// The Intel cards nekodrop runs today. Also what the service assumes before
     /// it has seen a card, so a missing or unreadable card behaves as before.
     /// </summary>
-    public static readonly AdapterCapabilities IntelDefault = new(true, true, true, true, 0x2000);
+    public static readonly AdapterCapabilities IntelDefault = new(true, true, true, 0x2000);
 }
 
 /// <summary>
@@ -33,7 +32,7 @@ public sealed record AdapterCapabilities(bool SupportsConcurrentWifi, bool Suppo
 /// <param name="VendorName">for logs and messages ("Intel's INF is not known")</param>
 /// <param name="FamilyName">the chip family, for logs and --status ("AX200")</param>
 /// <param name="Chip">its chip family: which chip module (Radio/RadioBackends.cs) and vendor backend drive it</param>
-/// <param name="Capabilities">what the service may ask of it (mode, radio options, kernel driver, BAR)</param>
+/// <param name="Capabilities">what the service may ask of it (mode, radio options, BAR)</param>
 /// <param name="ProxyInfName">the register proxy's INF in the install folder's driver\ directory</param>
 /// <param name="ProxyService">the service a card bound to the proxy runs under</param>
 /// <param name="ProxyProvider">the Provider in the proxy's INF: how it is told apart once Windows renamed it oemNN.inf</param>
@@ -71,30 +70,30 @@ public static class CardCatalog
     // Killer (Rivet Networks) cards are Intel chips with Intel's driver repackaged.
     static readonly string[] IntelProviders = ["Intel", "Killer", "Rivet Networks"];
     // Intel BE200 (Bz/Gl, Wi-Fi 7): experimental MLD station (Concurrent &
-    // on-demand, 2.4/5 GHz), no A-MPDU, no fast-send window, no kernel driver.
+    // on-demand, 2.4/5 GHz), no A-MPDU, no fast-send window.
     /* No Concurrent Wi-Fi for now: setting up the MLD station made the BE200 firmware
      * assert on every start (#153, LINK_CONFIG timed out, then SYSASSERT). It runs on
      * demand until that is fixed on hardware. */
-    static readonly AdapterCapabilities Be200Caps = new(false, false, false, false, 0x2000);
+    static readonly AdapterCapabilities Be200Caps = new(false, false, false, 0x2000);
     // BE201 (FM radio, integrated CNVi): iwxradio creates the AWDL listener only after the
     // station associates, which is what lets the firmware run both (docs/BE200.md).
-    static readonly AdapterCapabilities Be201Caps = new(true, false, false, false, 0x2000);
+    static readonly AdapterCapabilities Be201Caps = new(true, false, false, 0x2000);
 
     /* The card completes no frame that waits for an acknowledgement on 2.4 GHz
      * (mtradio's --test-kinds), and a station's every frame does: 5 GHz only. */
-    static readonly AdapterCapabilities MediaTekCaps = new(true, false, false, false, 0x10000, StationOn24GHz: false);
-    static readonly AdapterCapabilities Mt7925Caps = new(true, false, false, false, 0x200000, StationOn24GHz: false);
+    static readonly AdapterCapabilities MediaTekCaps = new(true, false, false, 0x10000, StationOn24GHz: false);
+    static readonly AdapterCapabilities Mt7925Caps = new(true, false, false, 0x200000, StationOn24GHz: false);
     /* MT7927: the MT7925 radio with the MT7927's rings and bands; no station yet, so on demand. */
-    static readonly AdapterCapabilities Mt7927Caps = new(false, false, false, false, 0x200000, StationOn24GHz: false);
-    static readonly AdapterCapabilities Rtw89Caps = new(false, false, false, false, 0x100000);
+    static readonly AdapterCapabilities Mt7927Caps = new(false, false, false, 0x200000, StationOn24GHz: false);
+    static readonly AdapterCapabilities Rtw89Caps = new(false, false, false, 0x100000);
     static readonly string[] MediaTekProviders = ["MediaTek"];
     /* Same Connac2 / mt7921 family as MT7902: 2.4 GHz ACKed TX is unverified on
      * MT7922, so Concurrent Wi-Fi stays 5 GHz only. MT7921 (7961 / RZ608) runs
      * On-Demand only until verified safe across Windows reboots (#72): Windows
      * keeps the vendor driver at boot and when idle, and Dispose() always hands
      * the card back on shutdown. */
-    static readonly AdapterCapabilities MtkRadioCaps = new(true, false, false, false, 0x100000, StationOn24GHz: false);
-    static readonly AdapterCapabilities MtkRadioOnDemandCaps = new(false, false, false, false, 0x100000, StationOn24GHz: false);
+    static readonly AdapterCapabilities MtkRadioCaps = new(true, false, false, 0x100000, StationOn24GHz: false);
+    static readonly AdapterCapabilities MtkRadioOnDemandCaps = new(false, false, false, 0x100000, StationOn24GHz: false);
     static readonly string[] MtkRadioProviders = ["MediaTek", "AMD"];
 
     static AdapterProfile Intel(string device, string family) =>
@@ -132,13 +131,13 @@ public static class CardCatalog
         // monitor and inject only (no station, so Concurrent runs OnDemand), and
         // its registers sit in a 1 MiB BAR (>= 64 KiB).
         new AdapterProfile("10EC", "C852", "Realtek", "RTL8852CE", ChipKind.Rtl8852,
-            new AdapterCapabilities(false, false, false, false, 0x10000),
+            new AdapterCapabilities(false, false, false, 0x10000),
             ProxyInf, ProxyService, ProxyProvider, ["Realtek"], Active: true),
         new AdapterProfile("10EC", "B852", "Realtek", "RTL8852BE", ChipKind.Rtl8852,
-            new AdapterCapabilities(false, false, false, false, 0x10000),
+            new AdapterCapabilities(false, false, false, 0x10000),
             ProxyInf, ProxyService, ProxyProvider, ["Realtek"], Active: true),
         new AdapterProfile("10EC", "B85B", "Realtek", "RTL8852BE", ChipKind.Rtl8852,
-            new AdapterCapabilities(false, false, false, false, 0x10000),
+            new AdapterCapabilities(false, false, false, 0x10000),
             ProxyInf, ProxyService, ProxyProvider, ["Realtek"], Active: true),
         // Built-in Realtek RTL8922AE (rtw89radio/, nekodrop-radio-rtw89.exe):
         // AWDL monitor and inject only (on-demand), 1 MiB BAR0.
@@ -204,10 +203,7 @@ public static class CardCatalog
     static bool IsHex4(string s) => s.Length == 4 && s.All(Uri.IsHexDigit);
 
     const string Ax201SofHrId = @"PCI\VEN_8086&DEV_7AF0&SUBSYS_00748086";
-    internal static readonly AdapterProfile Ax201SofHr = Intel("7AF0", "AX201 (SoF/HR2)") with
-    {
-        Capabilities = AdapterCapabilities.IntelDefault with { SupportsKernelDriver = false }
-    };
+    internal static readonly AdapterProfile Ax201SofHr = Intel("7AF0", "AX201 (SoF/HR2)");
 
     /// <summary>8086:A840 on these subsystems is an AX211 (GF radio), not a BE201 (Intel's netwtw6e.inf, #383).</summary>
     static readonly System.Text.RegularExpressions.Regex Ax211BzId = new(
@@ -246,12 +242,12 @@ public static class CardCatalog
     /// start, its vendor's backend builds the command line (Radio/RadioBackends.cs).
     /// </summary>
     public static RadioLaunch BuildRadioLaunch(
-        AdapterProfile profile, int channel, bool kernel,
+        AdapterProfile profile, int channel,
         string country, string? staConf, bool aggregate, bool fastUnlock, bool coexPlan = false,
         bool btCoexBalanced = false, bool highThroughput = false, bool ax201SofChannel149Test20MHz = false)
     {
         var chip = profile.Module();
-        var start = chip.Adapt(new RadioStart(profile, channel, kernel, country, staConf, aggregate, fastUnlock, coexPlan,
+        var start = chip.Adapt(new RadioStart(profile, channel, country, staConf, aggregate, fastUnlock, coexPlan,
                                               btCoexBalanced, highThroughput, ax201SofChannel149Test20MHz));
         var args = RadioBackends.Vendor(chip.Vendor).BuildArgs(chip, start);
         // awdld advertises HE80 only where the radio takes --he80 too.
@@ -268,7 +264,7 @@ public static class CardCatalog
     public sealed record ManualModel(string Key, string Name, string VendorId, ChipKind Chip,
                                      AdapterCapabilities Capabilities, string[] VendorProviderPatterns);
 
-    static readonly AdapterCapabilities RealtekCaps = new(false, false, false, false, 0x10000);
+    static readonly AdapterCapabilities RealtekCaps = new(false, false, false, 0x10000);
 
     /// <summary>
     /// The models a card can be run as by hand (Settings, "Wi-Fi card"): each
@@ -423,7 +419,7 @@ public static class CardCatalog
             Check(r.HardwareId == "PCI\\VEN_10EC&DEV_C852", $"10EC:C852 hardware ID {r.HardwareId}");
             Check(r.VendorName == "Realtek" && r.Chip == ChipKind.Rtl8852, $"10EC:C852 vendor {r.VendorName} backend {r.Chip}");
             Check(!r.Capabilities.SupportsConcurrentWifi && !r.Capabilities.SupportsFastSend &&
-                  !r.Capabilities.SupportsAggregate && !r.Capabilities.SupportsKernelDriver, "10EC:C852 capabilities");
+                  !r.Capabilities.SupportsAggregate, "10EC:C852 capabilities");
             Check(r.Capabilities.MinBarBytes == 0x10000, $"10EC:C852 BAR {r.Capabilities.MinBarBytes:x}");
             Check(EffectiveMode(NetMode.Concurrent, r.Capabilities) == NetMode.OnDemand, "10EC:C852 Concurrent not forced to OnDemand");
             Check(EffectiveMode(NetMode.OnDemand, r.Capabilities) == NetMode.OnDemand, "10EC:C852 OnDemand changed");
@@ -453,18 +449,18 @@ public static class CardCatalog
         if (sofHr is not null)
         {
             Check(sofHr.Chip == ChipKind.Iwx && sofHr.Capabilities is
-                  { SupportsKernelDriver: false, SupportsConcurrentWifi: true, SupportsFastSend: true, SupportsAggregate: true,
+                  { SupportsConcurrentWifi: true, SupportsFastSend: true, SupportsAggregate: true,
                     MinBarBytes: 0x2000, StationOn24GHz: true } &&
                   EffectiveMode(NetMode.Concurrent, sofHr.Capabilities) == NetMode.Concurrent,
                   "SoF/HR2 must use the user-mode Intel backend with station support");
-            RadioLaunch Plan(AdapterProfile profile, int channel, bool kernel, bool probe, string? staConf = null) =>
-                BuildRadioLaunch(profile, channel, kernel, "CN", staConf, true, false, highThroughput: true, ax201SofChannel149Test20MHz: probe);
-            var narrow = Plan(sofHr, 149, false, true);
+            RadioLaunch Plan(AdapterProfile profile, int channel, bool probe, string? staConf = null) =>
+                BuildRadioLaunch(profile, channel, "CN", staConf, true, false, highThroughput: true, ax201SofChannel149Test20MHz: probe);
+            var narrow = Plan(sofHr, 149, true);
             Check(narrow.AwdlHe80Override is false &&
                   SameLaunch(narrow, "nekodrop-radio.exe", "149", "--width", "20", "--country", "CN", "--tx-window", "64", "--aggregate"),
                   "SoF/HR2 width probe must keep channel 149 and disable HE80 on both daemons");
             const string stationConfig = @"C:\run\sta.conf";
-            var withStation = Plan(sofHr, 149, false, true, stationConfig);
+            var withStation = Plan(sofHr, 149, true, stationConfig);
             Check(withStation.AwdlHe80Override is false && SameLaunch(withStation, "nekodrop-radio.exe", "149", "--width", "20", "--country", "CN",
                                                       "--sta-config", stationConfig, "--tx-window", "64", "--aggregate"),
                   "SoF/HR2 width probe must preserve the station config and disable HE80 on both daemons");
@@ -472,21 +468,21 @@ public static class CardCatalog
             Check(MatchActive(sofHrId.Replace("00748086", "00741028")) == generic && generic.Capabilities == AdapterCapabilities.IntelDefault,
                   "7AF0 with the same subsystem device but another subsystem vendor must keep its generic capabilities");
             var defaults = new ServiceConfig();
-            var defaultLaunch = BuildRadioLaunch(sofHr, 149, false, "CN", null, true, false, highThroughput: defaults.HighThroughput,
+            var defaultLaunch = BuildRadioLaunch(sofHr, 149, "CN", null, true, false, highThroughput: defaults.HighThroughput,
                                                  ax201SofChannel149Test20MHz: defaults.Ax201SofChannel149Test20MHz ?? true);
             Check(defaults.Ax201SofChannel149Test20MHz is null && defaultLaunch.AwdlHe80Override is false &&
                   SameLaunch(defaultLaunch, "nekodrop-radio.exe", "149", "--width", "20", "--country", "CN", "--tx-window", "64", "--aggregate"),
                   "SoF/HR2 clean configuration must use 20 MHz on channel 149");
             var optOut = System.Text.Json.JsonSerializer.Deserialize<ServiceConfig>("{\"Ax201SofChannel149Test20MHz\":false}")!;
             Check(optOut.Ax201SofChannel149Test20MHz is false, "SoF/HR2 20 MHz opt-out not read from service.json");
-            var normal = Plan(sofHr, 149, false, false);
-            Check(normal.AwdlHe80Override is null && normal.Args.SequenceEqual(Plan(generic, 149, false, false).Args) &&
+            var normal = Plan(sofHr, 149, false);
+            Check(normal.AwdlHe80Override is null && normal.Args.SequenceEqual(Plan(generic, 149, false).Args) &&
                   SameLaunch(normal, "nekodrop-radio.exe", "149", "--width", "80", "--country", "CN", "--tx-window", "64", "--aggregate", "--he80"),
                   "SoF/HR2 default launch changed");
-            foreach (var (profile, channel, kernel) in new[] { (generic, 149, false), (sofHr, 44, false), (sofHr, 6, false), (sofHr, 149, true) })
+            foreach (var (profile, channel) in new[] { (generic, 149), (sofHr, 44), (sofHr, 6) })
             {
-                var original = Plan(profile, channel, kernel, false);
-                var enabled = Plan(profile, channel, kernel, true);
+                var original = Plan(profile, channel, false);
+                var enabled = Plan(profile, channel, true);
                 Check(original.AwdlHe80Override is null && enabled.AwdlHe80Override is null &&
                       original.Args.SequenceEqual(enabled.Args), "SoF/HR2 probe escaped its scope");
             }
@@ -494,41 +490,32 @@ public static class CardCatalog
 
         var iwx = ActiveProfiles[0];
         Check(iwx.Chip == ChipKind.Iwx, $"ActiveProfiles[0] backend {iwx.Chip}, expected Iwx");
-        Check(SameLaunch(BuildRadioLaunch(iwx, 6, false, "", null, false, false),
+        Check(SameLaunch(BuildRadioLaunch(iwx, 6, "", null, false, false),
                          "nekodrop-radio.exe", "6", "--width", "20", "--tx-window", "64"),
               "Iwx ch 6 default launch args");
-        Check(SameLaunch(BuildRadioLaunch(iwx, 149, false, "JP", @"C:\run\sta.conf", true, true),
+        Check(SameLaunch(BuildRadioLaunch(iwx, 149, "JP", @"C:\run\sta.conf", true, true),
                          "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP",
                          "--sta-config", @"C:\run\sta.conf", "--tx-window", "64", "--aggregate", "--fast-unlock"),
               "Iwx full flags launch args");
-        Check(SameLaunch(BuildRadioLaunch(iwx, 149, false, "", @"C:\run\sta.conf", false, false, true),
+        Check(SameLaunch(BuildRadioLaunch(iwx, 149, "", @"C:\run\sta.conf", false, false, true),
                          "nekodrop-radio.exe", "149", "--width", "80", "--sta-config", @"C:\run\sta.conf",
                          "--tx-window", "64", "--coex-plan"),
               "Iwx coexistence plan launch args");
-        Check(SameLaunch(BuildRadioLaunch(iwx, 44, true, "US", null, true, true, true),
-                         "nekodrop-radio.exe", "44", "--width", "80", "--kernel", "--country", "US"),
-              "Iwx kernel mode must suppress the user-mode radio's options");
-        Check(SameLaunch(BuildRadioLaunch(iwx, 149, false, "", null, false, false, btCoexBalanced: true),
+        Check(SameLaunch(BuildRadioLaunch(iwx, 149, "", null, false, false, btCoexBalanced: true),
                          "nekodrop-radio.exe", "149", "--width", "80", "--tx-window", "64", "--bt-coex", "1"),
               "Iwx balanced Bluetooth coexistence launch args");
-        Check(SameLaunch(BuildRadioLaunch(iwx, 149, true, "", null, false, false, btCoexBalanced: true),
-                         "nekodrop-radio.exe", "149", "--width", "80", "--kernel"),
-              "Iwx kernel mode must suppress --bt-coex");
-        Check(SameLaunch(BuildRadioLaunch(iwx, 149, false, "", null, true, false, highThroughput: true),
+        Check(SameLaunch(BuildRadioLaunch(iwx, 149, "", null, true, false, highThroughput: true),
                          "nekodrop-radio.exe", "149", "--width", "80", "--tx-window", "64", "--aggregate", "--he80"),
               "Iwx high-throughput launch args");
-        Check(SameLaunch(BuildRadioLaunch(iwx, 149, true, "", null, true, false, highThroughput: true),
-                         "nekodrop-radio.exe", "149", "--width", "80", "--kernel"),
-              "Iwx kernel mode must suppress --he80");
         if (r is not null)
         {
-            Check(SameLaunch(BuildRadioLaunch(r, 6, true, "JP", @"C:\run\sta.conf", true, true),
+            Check(SameLaunch(BuildRadioLaunch(r, 6, "JP", @"C:\run\sta.conf", true, true),
                              "nekodrop-radio-rtl.exe", "6", "--width", "20"),
                   "Devourer ch 6 must strip all Intel flags");
-            Check(SameLaunch(BuildRadioLaunch(r, 149, false, "", null, false, false, btCoexBalanced: true),
+            Check(SameLaunch(BuildRadioLaunch(r, 149, "", null, false, false, btCoexBalanced: true),
                              "nekodrop-radio-rtl.exe", "149", "--width", "80"),
                   "Devourer must not get --bt-coex");
-            Check(SameLaunch(BuildRadioLaunch(r, 149, false, "", null, false, false),
+            Check(SameLaunch(BuildRadioLaunch(r, 149, "", null, false, false),
                              "nekodrop-radio-rtl.exe", "149", "--width", "80"),
                   "Devourer ch 149 default launch args");
         }
@@ -545,7 +532,7 @@ public static class CardCatalog
             Check(r89.VendorName == "Realtek" && r89.FamilyName == "RTL8922AE" && r89.Chip == ChipKind.Rtw89,
                   $"10EC:8922 vendor {r89.VendorName} family {r89.FamilyName} backend {r89.Chip}");
             Check(!r89.Capabilities.SupportsConcurrentWifi && !r89.Capabilities.SupportsFastSend &&
-                  !r89.Capabilities.SupportsAggregate && !r89.Capabilities.SupportsKernelDriver, "10EC:8922 capabilities");
+                  !r89.Capabilities.SupportsAggregate, "10EC:8922 capabilities");
             Check(r89.Capabilities.MinBarBytes == 0x100000, $"10EC:8922 BAR {r89.Capabilities.MinBarBytes:x}");
             Check(EffectiveMode(NetMode.Concurrent, r89.Capabilities) == NetMode.OnDemand, "10EC:8922 Concurrent not forced to OnDemand");
             Check(EffectiveMode(NetMode.OnDemand, r89.Capabilities) == NetMode.OnDemand, "10EC:8922 OnDemand changed");
@@ -553,13 +540,13 @@ public static class CardCatalog
             Check(IsVendorProviderMatch(r89, "Realtek Semiconductor Corp."), "10EC:8922 Realtek provider not matched");
             Check(!IsVendorProviderMatch(r89, "Intel"), "Intel provider matched as Realtek 8922's");
             Check(!IsVendorProviderMatch(r89, "winairdrop project"), "proxy provider matched as Realtek 8922's");
-            Check(SameLaunch(BuildRadioLaunch(r89, 6, true, "ZZ", @"C:\run\sta.conf", true, true, true, true, highThroughput: true),
+            Check(SameLaunch(BuildRadioLaunch(r89, 6, "ZZ", @"C:\run\sta.conf", true, true, true, true, highThroughput: true),
                              "nekodrop-radio-rtw89.exe", "6", "--width", "20"),
                   "Rtw89 ch 6 launch args must strip unsupported flags and ZZ country");
-            Check(SameLaunch(BuildRadioLaunch(r89, 149, false, "00", null, false, false),
+            Check(SameLaunch(BuildRadioLaunch(r89, 149, "00", null, false, false),
                              "nekodrop-radio-rtw89.exe", "149", "--width", "80"),
                   "Rtw89 ch 149 launch args must omit 00 country");
-            Check(SameLaunch(BuildRadioLaunch(r89, 149, true, "CA", @"C:\run\sta.conf", true, true, true, true, highThroughput: true),
+            Check(SameLaunch(BuildRadioLaunch(r89, 149, "CA", @"C:\run\sta.conf", true, true, true, true, highThroughput: true),
                              "nekodrop-radio-rtw89.exe", "149", "--width", "80", "--country", "CA"),
                   "Rtw89 ch 149 launch args with CA country");
         }
@@ -575,37 +562,37 @@ public static class CardCatalog
         {
             Check(mt.VendorName == "MediaTek" && mt.Chip == ChipKind.Mt7902, $"14C3:7902 vendor {mt.VendorName} backend {mt.Chip}");
             Check(mt.Capabilities.SupportsConcurrentWifi && !mt.Capabilities.SupportsFastSend &&
-                  !mt.Capabilities.SupportsAggregate && !mt.Capabilities.SupportsKernelDriver &&
+                  !mt.Capabilities.SupportsAggregate &&
                   !mt.Capabilities.StationOn24GHz, "14C3:7902 capabilities");
             Check(AdapterCapabilities.IntelDefault.StationOn24GHz, "Intel station must keep 2.4 GHz");
             Check(EffectiveMode(NetMode.Concurrent, mt.Capabilities) == NetMode.Concurrent, "14C3:7902 Concurrent changed");
-            Check(SameLaunch(BuildRadioLaunch(mt, 44, false, "JP", @"C:\run\sta.conf", true, true, true, true, highThroughput: true),
+            Check(SameLaunch(BuildRadioLaunch(mt, 44, "JP", @"C:\run\sta.conf", true, true, true, true, highThroughput: true),
                              "nekodrop-radio-mt.exe", "44", "--width", "80", "--country", "JP", "--sta-config", @"C:\run\sta.conf"),
                   "Mt76 MT7902 launch args with a station must omit --he80");
-            Check(SameLaunch(BuildRadioLaunch(mt, 6, false, "", null, false, false),
+            Check(SameLaunch(BuildRadioLaunch(mt, 6, "", null, false, false),
                              "nekodrop-radio-mt.exe", "6", "--width", "20"),
                   "Mt76 ch 6 default launch args");
         }
         Check(MatchActive(@"PCI\VEN_14C3&DEV_7925&SUBSYS_60001A3B") is { } mt7925 &&
               EffectiveMode(NetMode.Concurrent, mt7925.Capabilities) == NetMode.Concurrent &&
               !mt7925.Capabilities.StationOn24GHz &&
-              BuildRadioLaunch(mt7925, 149, false, "TW", null, true, true, ax201SofChannel149Test20MHz: true).AwdlHe80Override is false &&
-              BuildRadioLaunch(mt7925, 149, false, "TW", null, true, true, highThroughput: true,
+              BuildRadioLaunch(mt7925, 149, "TW", null, true, true, ax201SofChannel149Test20MHz: true).AwdlHe80Override is false &&
+              BuildRadioLaunch(mt7925, 149, "TW", null, true, true, highThroughput: true,
                                ax201SofChannel149Test20MHz: true).AwdlHe80Override is true &&
-              SameLaunch(BuildRadioLaunch(mt7925, 6, false, "TW", @"C:\run\sta.conf", true, true),
+              SameLaunch(BuildRadioLaunch(mt7925, 6, "TW", @"C:\run\sta.conf", true, true),
                          "nekodrop-radio-mt.exe", "149", "--width", "80", "--mt7925", "--country", "TW",
                          "--sta-config", @"C:\run\sta.conf") &&
-              SameLaunch(BuildRadioLaunch(mt7925, 6, false, "TW", @"C:\run\sta.conf", true, true, highThroughput: true),
+              SameLaunch(BuildRadioLaunch(mt7925, 6, "TW", @"C:\run\sta.conf", true, true, highThroughput: true),
                          "nekodrop-radio-mt.exe", "149", "--width", "80", "--mt7925", "--country", "TW",
                          "--sta-config", @"C:\run\sta.conf", "--he80") &&
-              SameLaunch(BuildRadioLaunch(mt7925, 6, false, "JP", null, true, true),
+              SameLaunch(BuildRadioLaunch(mt7925, 6, "JP", null, true, true),
                          "nekodrop-radio-mt.exe", "44", "--width", "80", "--mt7925", "--country", "JP"),
               "MT7925 launch: 5 GHz Concurrent & OnDemand, 80 MHz (149 in TW, 44 in JP, --he80 in high-throughput)");
         // RZ717 (#195) runs exactly as the MT7925, by hand too.
         Check(MatchActive(@"PCI\VEN_14C3&DEV_0717&SUBSYS_071714C3&REV_00\4&1") is { } rz717 &&
               rz717.FamilyName == "MT7925 (RZ717)" && rz717.Capabilities == Mt7925Caps && rz717.Chip == ChipKind.Mt7925 &&
               IsVendorProviderMatch(rz717, "MediaTek, Inc.") &&
-              SameLaunch(BuildRadioLaunch(rz717, 6, false, "JP", null, true, true),
+              SameLaunch(BuildRadioLaunch(rz717, 6, "JP", null, true, true),
                          "nekodrop-radio-mt.exe", "44", "--width", "80", "--mt7925", "--country", "JP") &&
               ManualProfile(@"PCI\VEN_14C3&DEV_0717", "mt7925") is not null && ManualProfile(@"PCI\VEN_14C3&DEV_7902", "mt7925") is null,
               "RZ717 (14C3:0717) not run as the MT7925");
@@ -619,9 +606,9 @@ public static class CardCatalog
                   EffectiveMode(NetMode.Concurrent, mt7927.Capabilities) == NetMode.OnDemand &&
                   IsVendorProviderMatch(mt7927, "MediaTek, Inc.") && !IsVendorProviderMatch(mt7927, "winairdrop project") &&
                   CardCatalog.SupportedOptions(mt7927) == RadioOptions.HighThroughput &&
-                  SameLaunch(BuildRadioLaunch(mt7927, 6, false, "TW", null, true, true),
+                  SameLaunch(BuildRadioLaunch(mt7927, 6, "TW", null, true, true),
                              "nekodrop-radio-mt.exe", "149", "--width", "80", "--mt7927", "--country", "TW") &&
-                  SameLaunch(BuildRadioLaunch(mt7927, 6, false, "JP", null, true, true, highThroughput: true),
+                  SameLaunch(BuildRadioLaunch(mt7927, 6, "JP", null, true, true, highThroughput: true),
                              "nekodrop-radio-mt.exe", "44", "--width", "80", "--mt7927", "--country", "JP", "--he80") &&
                   ManualProfile(id, "mt7927")?.Chip == ChipKind.Mt7927 &&
                   ManualProfile(id, "mt7902") is { Chip: ChipKind.Mt7927 } asSibling && asSibling.Capabilities == Mt7927Caps &&
@@ -654,7 +641,7 @@ public static class CardCatalog
             Check(mtk.VendorName == "MediaTek" && mtk.FamilyName == family && mtk.Chip == ChipKind.Mt792x,
                   $"14C3:{dev} vendor {mtk.VendorName} family {mtk.FamilyName} backend {mtk.Chip}");
             Check(mtk.Capabilities.SupportsConcurrentWifi == concurrent && !mtk.Capabilities.SupportsFastSend &&
-                  !mtk.Capabilities.SupportsAggregate && !mtk.Capabilities.SupportsKernelDriver &&
+                  !mtk.Capabilities.SupportsAggregate &&
                   !mtk.Capabilities.StationOn24GHz,
                   $"14C3:{dev} capabilities");
             Check(mtk.Capabilities.MinBarBytes == 0x100000, $"14C3:{dev} BAR {mtk.Capabilities.MinBarBytes:x}");
@@ -666,17 +653,17 @@ public static class CardCatalog
             Check(IsVendorProviderMatch(mtk, "AMD"), $"14C3:{dev} AMD provider not matched");
             Check(!IsVendorProviderMatch(mtk, "Intel"), $"14C3:{dev} Intel provider matched as MediaTek's");
             Check(!IsVendorProviderMatch(mtk, "winairdrop project"), $"14C3:{dev} proxy provider matched as MediaTek's");
-            Check(SameLaunch(BuildRadioLaunch(mtk, 149, true, "JP", @"C:\run\sta.conf", true, true, true, true),
+            Check(SameLaunch(BuildRadioLaunch(mtk, 149, "JP", @"C:\run\sta.conf", true, true, true, true),
                              "nekodrop-radio-mtk.exe", "149", "--width", "80", "--country", "JP",
                              "--sta-config", @"C:\run\sta.conf"),
                   $"MtkRadio 14C3:{dev} ch 149 launch args with a station");
-            Check(SameLaunch(BuildRadioLaunch(mtk, 6, false, "ZZ", null, false, false),
+            Check(SameLaunch(BuildRadioLaunch(mtk, 6, "ZZ", null, false, false),
                              "nekodrop-radio-mtk.exe", "6", "--width", "20"),
                   $"MtkRadio 14C3:{dev} ch 6 launch args (ZZ omitted)");
-            Check(SameLaunch(BuildRadioLaunch(mtk, 44, false, "00", null, false, false),
+            Check(SameLaunch(BuildRadioLaunch(mtk, 44, "00", null, false, false),
                              "nekodrop-radio-mtk.exe", "44", "--width", "80"),
                   $"MtkRadio 14C3:{dev} ch 44 launch args (00 omitted)");
-            Check(SameLaunch(BuildRadioLaunch(mtk, 149, false, "JP", null, false, false, highThroughput: true),
+            Check(SameLaunch(BuildRadioLaunch(mtk, 149, "JP", null, false, false, highThroughput: true),
                              "nekodrop-radio-mtk.exe", "149", "--width", "80", "--country", "JP", "--he80"),
                   $"MtkRadio 14C3:{dev} high-throughput launch args");
         }
@@ -717,7 +704,7 @@ public static class CardCatalog
         {
             Check(mq.HardwareId == "PCI\\VEN_8086&DEV_9999" && mq.Chip == ChipKind.Iwx && mq.RadioFamily == "qu",
                   $"manual qu profile {mq.HardwareId} {mq.Chip} {mq.RadioFamily}");
-            Check(SameLaunch(BuildRadioLaunch(mq, 6, false, "", null, false, false),
+            Check(SameLaunch(BuildRadioLaunch(mq, 6, "", null, false, false),
                              "nekodrop-radio.exe", "6", "--width", "20", "--tx-window", "64", "--family", "qu"),
                   "manual qu launch args");
         }
@@ -748,19 +735,19 @@ public static class CardCatalog
         // Integrated BE201 uses its PCI ID for detection, with no --family override.
         var be201 = MatchActive(@"PCI\VEN_8086&DEV_A840");
         Check(be201 is { FamilyName: "BE201 (experimental)", RadioFamily: null } &&
-              SameLaunch(BuildRadioLaunch(be201, 6, false, "", null, true, false),
+              SameLaunch(BuildRadioLaunch(be201, 6, "", null, true, false),
                          "nekodrop-radio.exe", "6", "--width", "20"),
               "8086:A840 launch args must use PCI detection");
         Check(be201 is not null && EffectiveMode(NetMode.Concurrent, be201.Capabilities) == NetMode.Concurrent,
               "8086:A840 Concurrent changed");
         Check(be201 is not null &&
-              SameLaunch(BuildRadioLaunch(be201, 149, false, "JP", @"C:\run\sta.conf", true, false),
+              SameLaunch(BuildRadioLaunch(be201, 149, "JP", @"C:\run\sta.conf", true, false),
                          "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP",
                          "--sta-config", @"C:\run\sta.conf"),
               "8086:A840 concurrent launch args");
         // Every experimental option on: the radio takes the station ones, and neither it nor awdld gets high throughput
         // (the Bz/MLD radio has no A-MPDU sending to carry HE80).
-        var be201All = be201 is null ? null : BuildRadioLaunch(be201, 149, false, "JP", @"C:\run\sta.conf", true, true, true, true, true);
+        var be201All = be201 is null ? null : BuildRadioLaunch(be201, 149, "JP", @"C:\run\sta.conf", true, true, true, true, true);
         Check(be201All is not null &&
               SameLaunch(be201All, "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP", "--sta-config", @"C:\run\sta.conf",
                          "--fast-unlock", "--coex-plan", "--bt-coex", "1") &&
@@ -780,7 +767,7 @@ public static class CardCatalog
         foreach (var p in ActiveProfiles)
         {
             var supported = SupportedOptions(p);
-            var launch = BuildRadioLaunch(p, 149, false, "JP", @"C:\run\sta.conf", true, true, true, true, true);
+            var launch = BuildRadioLaunch(p, 149, "JP", @"C:\run\sta.conf", true, true, true, true, true);
             string id = $"{p.VendorId}:{p.DeviceId}";
             Check(supported.HasFlag(RadioOptions.FastUnlock) || !launch.Args.Contains("--fast-unlock"), $"{id} --fast-unlock without support");
             Check(supported.HasFlag(RadioOptions.CoexPlan) || !launch.Args.Contains("--coex-plan"), $"{id} --coex-plan without support");
@@ -792,7 +779,7 @@ public static class CardCatalog
         // The MediaTek stations write their TAP frames on the threads sta.conf asks for; no card but the Intel ones is Wi-Fi 6 capable.
         Check(MatchActive(@"PCI\VEN_14C3&DEV_7902") is { } mt7902Profile &&
               SupportedOptions(mt7902Profile) == (RadioOptions.HighThroughput | RadioOptions.DataPlaneAccel) &&
-              BuildRadioLaunch(mt7902Profile, 44, false, "JP", null, true, false, highThroughput: true).AwdlHe80Override is null,
+              BuildRadioLaunch(mt7902Profile, 44, "JP", null, true, false, highThroughput: true).AwdlHe80Override is null,
               "14C3:7902 supported options");
 
         // Experimental Intel BE200 (8086:272B): active like the other cards, Concurrent & on demand, --family be200.
@@ -803,14 +790,14 @@ public static class CardCatalog
         {
             Check(!be.Capabilities.SupportsConcurrentWifi && be.Capabilities.StationOn24GHz &&
                   !be.Capabilities.SupportsFastSend && !be.Capabilities.SupportsAggregate &&
-                  !be.Capabilities.SupportsKernelDriver && be.Capabilities.MinBarBytes == 0x2000,
+                  be.Capabilities.MinBarBytes == 0x2000,
                   "8086:272B capabilities");
             Check(EffectiveMode(NetMode.Concurrent, be.Capabilities) == NetMode.OnDemand, "8086:272B runs Concurrent on demand (#153)");
             Check(EffectiveMode(NetMode.OnDemand, be.Capabilities) == NetMode.OnDemand, "8086:272B OnDemand changed");
-            Check(SameLaunch(BuildRadioLaunch(be, 6, false, "", null, true, false),
+            Check(SameLaunch(BuildRadioLaunch(be, 6, "", null, true, false),
                              "nekodrop-radio.exe", "6", "--width", "20", "--family", "be200"),
                   "8086:272B on-demand launch args");
-            Check(SameLaunch(BuildRadioLaunch(be, 149, false, "JP", @"C:\run\sta.conf", true, false),
+            Check(SameLaunch(BuildRadioLaunch(be, 149, "JP", @"C:\run\sta.conf", true, false),
                              "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP",
                              "--sta-config", @"C:\run\sta.conf", "--family", "be200"),
                   "8086:272B concurrent launch args");
@@ -823,10 +810,10 @@ public static class CardCatalog
                   $"manual be200 profile {mbe.HardwareId} {mbe.Chip} {mbe.RadioFamily}");
             Check(!mbe.Capabilities.SupportsConcurrentWifi && mbe.Capabilities.StationOn24GHz &&
                   !mbe.Capabilities.SupportsFastSend && !mbe.Capabilities.SupportsAggregate &&
-                  !mbe.Capabilities.SupportsKernelDriver && mbe.Capabilities.MinBarBytes == 0x2000,
+                  mbe.Capabilities.MinBarBytes == 0x2000,
                   "manual be200 capabilities");
             Check(EffectiveMode(NetMode.Concurrent, mbe.Capabilities) == NetMode.OnDemand, "be200 runs Concurrent on demand (#153)");
-            Check(SameLaunch(BuildRadioLaunch(mbe, 149, false, "JP", @"C:\run\sta.conf", true, true, true, true),
+            Check(SameLaunch(BuildRadioLaunch(mbe, 149, "JP", @"C:\run\sta.conf", true, true, true, true),
                              "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP",
                              "--sta-config", @"C:\run\sta.conf",
                              "--bt-coex", "1", "--family", "be200"),

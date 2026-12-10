@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* What the hardware layer (iwx.cpp, iwx_sta.cpp, fw.cpp) needs from the
- * platform. The user-mode radio implements it in plat_win.cpp; the kernel
- * driver (kdriver/kplat.cpp) builds the same sources with NEKO_KERNEL. */
+ * platform (implemented in plat_win.cpp). */
 #pragma once
 
 #include <cstdint>
 #include <string>
 #include <vector>
 
-#ifdef NEKO_KERNEL
-#include "kplat.h"
-#else
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -18,7 +14,6 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#endif
 
 /* Monotonic microseconds. */
 uint64_t now_us();

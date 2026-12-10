@@ -1,24 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * The contract between the radio daemon (radio_main.cpp) and a radio backend:
- * the user-mode Intel driver (IwxDevice, iwx.h), the kernel driver's listener
- * (KernelDevice, kdev.h), and later other cards (docs/HARDWARE.md: a Realtek
- * backend would drive the card from user mode but have no Wi-Fi station, no
- * firmware scan and no Intel A-MPDU queue).
+ * the user-mode Intel driver (IwxDevice, iwx.h), and other user-mode card
+ * backends (docs/HARDWARE.md).
  *
- * radio_main used to ask "is this IwxDevice?" and made KernelDevice carry
- * empty stubs for every Intel-only call. Instead each backend now declares
- * what it can do (RadioCapabilities, a static constexpr kCapabilities), and
- * radio_main branches on those bits with `if constexpr`: a call a backend
- * does not declare is never compiled for it, so a new backend implements the
- * core listener calls and nothing else. check_backend_contract<Dev>() makes
- * a declared capability without its calls (or the reverse mistake in
- * radio_main) a compile error naming the capability.
+ * Each backend declares what it can do (RadioCapabilities, a static constexpr
+ * kCapabilities), and radio_main branches on those bits with `if constexpr`:
+ * a call a backend does not declare is never compiled for it, so a new backend
+ * implements the core listener calls and nothing else.
+ * check_backend_contract<Dev>() makes a declared capability without its calls
+ * a compile error naming the capability.
  *
- * Portable C++17 on purpose: iwx.h includes it, and the kernel driver builds
- * iwx.h with MSVC /std:c++17 /W4 /WX /EHs-c- /GR- (scripts/build-kdriver.ps1).
- * No Windows headers, no exceptions, no RTTI, no designated initializers,
- * no concepts; iwx_selftest checks it on any compiler.
+ * Portable C++17 (no Windows headers) so iwx_selftest checks it on any compiler.
  */
 #pragma once
 
@@ -118,14 +111,11 @@ using RadioTxStatusHandler = std::function<void(unsigned slot, bool acked)>;
  * (check_backend_contract lists them). Defaults are "cannot": a new backend
  * starts as a bare listener/injector and opts in. */
 struct RadioCapabilities {
-  const char *backend = "";               /* short name for the log: "iwx", "kernel" */
+  const char *backend = "";               /* short name for the log: "iwx" */
   /* A Wi-Fi station beside AWDL on this backend (WifiStation, wifi_sta.h,
    * through StaDevice, sta_device.h; sta_transmit, sta_tx_acked,
    * sta_tx_failed). */
   bool supports_station = false;
-  /* Windows keeps its own station on this card (the kernel driver): a
-   * station config handed to the radio is ignored with that reason. */
-  bool windows_owns_station = false;
   /* Firmware channel scan for the Wi-Fi list (umac_scan, scan_running).
    * Without it a scan request lists the beacons heard on our channel. */
   bool supports_umac_scan = false;
@@ -157,12 +147,11 @@ namespace radio {
 /* --tx-window: frames in flight by default and at most (radio_main's parser). */
 constexpr unsigned kDefaultTxWindow = 8;
 constexpr unsigned kMaxTxWindow = 64;
-/* IWX_NVM_CHANNEL_ACTIVE; nekodrop-wlan.sys reports the same bit. */
+/* IWX_NVM_CHANNEL_ACTIVE. */
 constexpr uint32_t kChannelActiveFlag = 1u << 3;
 
-/* The two backends this daemon has. Kept here, beside the contract, so the
- * matrix is one table iwx_selftest can check without Windows headers; each
- * backend points its kCapabilities at its entry. */
+/* The user-mode Intel backend capabilities. Kept here, beside the contract,
+ * so iwx_selftest can check it without Windows headers. */
 constexpr RadioCapabilities iwx_capabilities() {
   RadioCapabilities c{};
   c.backend = "iwx";
@@ -179,26 +168,10 @@ constexpr RadioCapabilities iwx_capabilities() {
   return c;
 }
 
-constexpr RadioCapabilities kernel_capabilities() {
-  RadioCapabilities c{};
-  c.backend = "kernel";
-  c.windows_owns_station = true;
-  c.supports_rx_ba = true;
-  c.supports_promiscuous_toggle = true;
-  c.supports_set_country = true; /* the driver answers the firmware's notice itself */
-  c.enforces_passive_channel = true;
-  /* The window is host-side (frames radio_main keeps in flight), so a
-   * --kernel --tx-window N run keeps working exactly as before; only the
-   * batched doorbell is a user-mode feature. */
-  c.max_tx_window = kMaxTxWindow;
-  return c;
-}
-
 /* Why a capability set makes no sense, or nullptr. Checked at compile time
  * for every backend radio_main runs (check_backend_contract) and by iwx_selftest. */
 constexpr const char *capabilities_problem(const RadioCapabilities &c) {
   if (!c.backend || !c.backend[0]) return "no backend name";
-  if (c.supports_station && c.windows_owns_station) return "station both on this backend and on Windows";
   if (c.max_tx_window < kDefaultTxWindow || c.max_tx_window > kMaxTxWindow) return "max TX window outside 8..64";
   /* A-MPDU sending uses the receive Block Ack peer station and turns
    * promiscuous receive off while it runs. */
@@ -361,11 +334,9 @@ constexpr bool is_scan_complete(bool scan_started, bool backend_scan_running, ui
 }
 
 /* What the radio logs when the service hands it a station config the
- * backend cannot use; empty when it can. The kernel driver's wording is the
- * one the radio always printed. */
+ * backend cannot use; empty when it can. */
 inline std::string station_policy_message(const RadioCapabilities &c) {
   if (c.supports_station) return std::string();
-  if (c.windows_owns_station) return "station config ignored: Windows runs the station on the kernel driver";
   return std::string("station config ignored: backend ") + c.backend + " has no Wi-Fi station";
 }
 
@@ -374,8 +345,7 @@ inline std::string station_policy_message(const RadioCapabilities &c) {
  * and Supervisor.cs look for in radio lines (iwx_selftest checks). */
 inline std::string format_capabilities_summary(const RadioCapabilities &c) {
   const auto yn = [](bool b) { return b ? "yes" : "no"; };
-  std::string s = std::string("backend ") + c.backend + ": station " +
-                  (c.supports_station ? "yes" : c.windows_owns_station ? "windows" : "no");
+  std::string s = std::string("backend ") + c.backend + ": station " + yn(c.supports_station);
   s += std::string(", firmware-scan ") + yn(c.supports_umac_scan);
   s += std::string(", rx-ba ") + yn(c.supports_rx_ba);
   s += std::string(", promiscuous-toggle ") + yn(c.supports_promiscuous_toggle);

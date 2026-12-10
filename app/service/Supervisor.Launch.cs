@@ -98,9 +98,7 @@ public sealed partial class Supervisor
             string? staConf = null;
             Guid? stationTapId = null;
             Wlan.Network? stationNet = null;
-            var kernel = KernelDriver;
-            lock (_lock) _windowsOwnsStation = kernel;
-            if (!kernel && EffectiveMode() == NetMode.Concurrent)
+            if (EffectiveMode() == NetMode.Concurrent)
             {
                 var why = "";
                 var card = Card.Find();
@@ -219,15 +217,12 @@ public sealed partial class Supervisor
                     lock (_lock) _wifi = notConnected ? "" : "unsupported: " + why;
                 }
             }
-            // With nekodrop-wlan.sys the card stays where it is: Windows runs
-            // the station, the radio only drives AWDL through the driver.
             // Stop may have run meanwhile: never take the card or start a radio for it (Codex review #10).
             if (!_wanted || gen != Volatile.Read(ref _launchGen)) return false;
             lock (_lock) _vendorDriverReturned = false;
-            if (!kernel) TakeCard();
-            else if (Card.Find() is { } kc) { _profile = kc.Profile; _caps = kc.Profile.Capabilities; _takenCard = kc; }
+            TakeCard();
             if (!_wanted || gen != Volatile.Read(ref _launchGen)) return false;
-            if (!kernel && EffectiveMode() == NetMode.Concurrent) EnsureTapMac();
+            if (EffectiveMode() == NetMode.Concurrent) EnsureTapMac();
             if (ReleaseStationTap(keep: stationTapId) is { Length: > 0 } tapError)
                 Say("Wi-Fi: could not release the previous TAP address: " + tapError);
             CardCatalog.RadioLaunch launch;
@@ -245,7 +240,7 @@ public sealed partial class Supervisor
                 _rxAwdl = 0;
                 _rxToUs = 0;
                 _connectedAt = DateTime.MaxValue;
-                launch = CardCatalog.BuildRadioLaunch(_profile, channel, kernel, _cfg.Country, staConf, true, _cfg.FastUnlock,
+                launch = CardCatalog.BuildRadioLaunch(_profile, channel, _cfg.Country, staConf, true, _cfg.FastUnlock,
                     _cfg.CoexPlan, btCoexBalanced: true, highThroughput: _cfg.HighThroughput,
                     ax201SofChannel149Test20MHz: _cfg.Ax201SofChannel149Test20MHz ?? true);
                 _runningStation = stationNet;

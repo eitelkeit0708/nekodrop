@@ -7,10 +7,6 @@ namespace NekoDrop.Service;
 
 public sealed partial class Supervisor
 {
-
-    /// <summary>The card runs nekodrop's kernel Wi-Fi driver (nekodrop-wlan.sys).</summary>
-    static bool KernelDriver => Card.Find() is { } k && Card.ByKernelDriver(k);
-
     /// <summary>What nekodrop-radio-mtk says when every register reads 0xffffffff (mtk_dev.cpp, kOffBus).</summary>
     internal const string OffBusMarker = "the card stopped answering on PCIe";
     const string OffBusDetail = "The Wi-Fi card stopped responding (it is off the PCIe bus). Shut the PC down, " +
@@ -70,7 +66,7 @@ public sealed partial class Supervisor
             return false;
         }
         // Ours (running or not), or left with no driver by a failed bind: the vendor's driver goes back on.
-        var ours = Card.BoundToProxy(card) || Card.ByKernelDriver(card);
+        var ours = Card.BoundToProxy(card);
         if (!ours && card.InfPath != "")
         {
             if (reconnect && resetCard)
@@ -323,7 +319,7 @@ public sealed partial class Supervisor
                 {
                     var card = Card.Find();
                     if (card is { InfPath: not "" } && string.Equals(card.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase) &&
-                        !Card.BoundToProxy(card) && !Card.ByKernelDriver(card))
+                        !Card.BoundToProxy(card))
                     {
                         Card.Restart(card.InstanceId);
                         if (token.IsCancellationRequested || (epoch >= 0 && epoch != Volatile.Read(ref _wifiEpoch))) return false;
