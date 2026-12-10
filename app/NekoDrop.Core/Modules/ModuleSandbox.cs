@@ -68,7 +68,7 @@ public static class ModuleSandbox
     public static string[] Capabilities(Func<string, bool> has, bool keptToLan = false)
     {
         var caps = new List<string>();
-        bool lan = has(PluginPermissions.Lan) || has(PluginPermissions.SendFiles) || has(PluginPermissions.ReceiveFiles);
+        bool lan = has(PluginPermissions.Lan) || has(PluginPermissions.SendFiles) || has(PluginPermissions.SendUrls) || has(PluginPermissions.ReceiveFiles);
         if (lan) caps.Add(PrivateNetworkClientServer);
         if (has(PluginPermissions.Internet)) caps.Add(InternetClient);
         if (lan && (has(PluginPermissions.Internet) || keptToLan)) caps.Add(InternetClientServer);

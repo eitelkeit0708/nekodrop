@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using System.Windows.Markup;
 
 namespace NekoDrop;
 
@@ -891,6 +890,9 @@ public static class L
         ["perm.local-apps"] = ("连接这台电脑上的其他程序", "connect to other programs on this PC"),
         ["perm.clipboard-read"] = ("读取剪贴板里的文字", "read text on the clipboard"),
         ["perm.dialog"] = ("弹出窗口，向你提问或请你输入文字", "show pop-up windows that ask you something or for text"),
+        ["perm.service-state"] = ("读取无线电和服务运行状态（不含 Wi-Fi 密码或网络名称）", "read radio and service status (without Wi-Fi passwords or network names)"),
+        ["perm.send-urls"] = ("接收你向它的设备发送的网页链接", "receive web links you send to its devices"),
+        ["perm.network-events"] = ("在局域网地址变化时即时收到通知", "receive live local-network address change notifications"),
         ["plugin.dialogBlock"] = ("不再允许这个模块弹窗", "Stop pop-ups from this module"),
         ["store.permissionsOf"] = ("{0} 的权限", "Permissions of {0}"),
         ["store.permissionsHint"] = ("不想给的权限可以随时关掉。模块会重新启动，部分功能可能用不了。", "Turn off any permission you don't want to give. The module restarts, and some of its features may stop working."),
@@ -985,13 +987,4 @@ public static class L
         ["mta.relay.noTargetTitle"] = ("未找到可中继的另一生态设备", "No target device found for relay"),
         ["mta.relay.noTargetBody"] = ("来自 {0} 的文件已安全保存到电脑本地", "Files from {0} were saved locally on this PC"),
     };
-}
-
-/// <summary>{local:T key} in XAML.</summary>
-[MarkupExtensionReturnType(typeof(string))]
-public sealed class TExtension(string key) : MarkupExtension
-{
-    public TExtension() : this("") { }
-    public string Key { get; set; } = key;
-    public override object ProvideValue(IServiceProvider serviceProvider) => L.T(Key);
 }

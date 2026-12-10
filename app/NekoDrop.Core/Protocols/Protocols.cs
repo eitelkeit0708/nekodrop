@@ -22,6 +22,8 @@ public interface IShareProtocol : IDisposable
     void SendUrls(string id, string peer, IReadOnlyList<string> urls) => throw new NotSupportedException();
     /// <summary>Stop radio-heavy work (BLE scans) while AirDrop transfers.</summary>
     void SetRadioYield(bool yield) { }
+    /// <summary>Sanitized service/radio state update (NPP-User v3 service-state permission).</summary>
+    void NotifyServiceState(JsonObject state) { }
 }
 
 /// <summary>What a machine lacks to run a protocol, or Ready.</summary>
@@ -63,6 +65,7 @@ public sealed class ProtocolHost : IDisposable
     readonly Dictionary<string, IShareProtocol> _live = new(StringComparer.Ordinal);
     readonly Dictionary<string, Readiness> _readiness = new(StringComparer.Ordinal);
     readonly Dictionary<string, bool> _radioYield = new(StringComparer.Ordinal);
+    JsonObject? _lastServiceState;
     bool _looking, _disposed;
 
     /// <summary>Every event of every live engine, with the protocol name.</summary>
@@ -155,6 +158,7 @@ public sealed class ProtocolHost : IDisposable
             Created?.Invoke(name, engine);
             engine.Apply(settings);
             if (_radioYield.GetValueOrDefault(name)) engine.SetRadioYield(true);
+            if (_lastServiceState is { } st) engine.NotifyServiceState((JsonObject)st.DeepClone());
             if (_looking) engine.Look(true);
         }
     }
@@ -172,6 +176,14 @@ public sealed class ProtocolHost : IDisposable
     {
         _radioYield[name] = yield;
         Get(name)?.SetRadioYield(yield);
+    }
+
+    /// <summary>Forwards a service/radio state update to all live engines and caches it for late starters.</summary>
+    public void NotifyServiceState(JsonObject state)
+    {
+        if (_disposed) return;
+        _lastServiceState = (JsonObject)state.DeepClone();
+        foreach (var engine in _live.Values) engine.NotifyServiceState((JsonObject)state.DeepClone());
     }
 
     public bool IsUntrustedRequest(string id) => SpecForRequest(id)?.UntrustedNames ?? false;

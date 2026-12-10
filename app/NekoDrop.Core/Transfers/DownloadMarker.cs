@@ -19,7 +19,7 @@ internal static class DownloadMarker
         if (string.IsNullOrWhiteSpace(path)) return;
         try
         {
-            if (rootFolder is not null && !MediaHelper.IsInsideFolder(path, rootFolder)) return;
+            if (rootFolder is not null && !MediaTypes.IsInsideFolder(path, rootFolder)) return;
             var attrs = File.GetAttributes(path);
             if ((attrs & FileAttributes.ReparsePoint) != 0) return;
             if ((attrs & FileAttributes.Directory) != 0)
@@ -46,7 +46,7 @@ internal static class DownloadMarker
             {
                 try
                 {
-                    if (rootFolder is not null && !MediaHelper.IsInsideFolder(entry, rootFolder)) continue;
+                    if (rootFolder is not null && !MediaTypes.IsInsideFolder(entry, rootFolder)) continue;
                     var attrs = File.GetAttributes(entry);
                     if ((attrs & FileAttributes.ReparsePoint) != 0) continue;
                     if ((attrs & FileAttributes.Directory) != 0) stack.Push(entry);

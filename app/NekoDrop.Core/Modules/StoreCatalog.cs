@@ -143,7 +143,7 @@ public static class StoreCatalog
                 if (!IsHttps(download)) throw new FormatException($"theme {id}: the download must be an https link");
                 if (preview.Length > 0 && !IsHttps(preview)) throw new FormatException($"theme {id}: the preview must be an https link");
                 if (!HexPattern.IsMatch(sha)) throw new FormatException($"theme {id}: no SHA-256");
-                if (size < 0 || size > Theme.MaxZipPackBytes) throw new FormatException($"theme {id}: size");
+                if (size < 0 || size > ThemeFormat.MaxZipPackBytes) throw new FormatException($"theme {id}: size");
                 if (list.Any(e => e.Id == id)) continue;
                 list.Add(new ThemeEntry(id, name, author, version, preview, download, sha, size, source, reviewed));
             }
@@ -270,7 +270,7 @@ public static class StoreCatalog
 
     /// <summary>Downloads a theme's .nekotheme into <paramref name="folder"/> and checks size and SHA-256; null when it failed.</summary>
     public static Task<string?> Download(ThemeEntry entry, string folder, IProgress<int>? progress) =>
-        Download(entry.Download, Path.Combine(folder, entry.Id + Theme.FileExtension), entry.Sha256, entry.Size, Theme.MaxZipPackBytes, progress);
+        Download(entry.Download, Path.Combine(folder, entry.Id + ThemeFormat.FileExtension), entry.Sha256, entry.Size, ThemeFormat.MaxZipPackBytes, progress);
 
     /// <summary>A theme's preview image (at most 2 MB), or null.</summary>
     public static async Task<byte[]?> Preview(ThemeEntry entry)

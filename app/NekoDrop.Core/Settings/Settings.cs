@@ -78,10 +78,11 @@ public sealed class Settings
     /// cat that follows the taskbar's theme) or "auto": mono on Windows 11 (#207).
     /// </summary>
     public string TrayIcon { get; set; } = "auto";
+    public const string DefaultHotkey = "Win+Shift+D";
     /// <summary>The global shortcut (Win+Shift+D unless recorded otherwise) opens the send window (with Explorer's selection) or the main window.</summary>
     public bool Hotkey { get; set; } = true;
     /// <summary>The global shortcut's keys, as the user recorded them ("Ctrl+Alt+K").</summary>
-    public string HotkeyKeys { get; set; } = NekoDrop.Hotkey.Default;
+    public string HotkeyKeys { get; set; } = DefaultHotkey;
     /// <summary>Show live transfer speed (MB/s or KB/s) next to send and receive progress.</summary>
     public bool ShowTransferSpeed { get; set; } = true;
     /// <summary>Show a floating drop window at the screen edge while dragging files or web links, for sending to one or more devices.</summary>
@@ -204,4 +205,11 @@ public sealed class Settings
             File.Move(tmp, FilePath, true);
         }
     }
+}
+
+/// <summary>A relay rule as stored in Settings.RelayRules (two RelayEnd.Serialize strings).</summary>
+public sealed class RelayRuleData
+{
+    public string From { get; set; } = "";
+    public string To { get; set; } = "";
 }

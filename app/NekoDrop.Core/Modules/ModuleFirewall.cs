@@ -40,7 +40,7 @@ internal static class ModuleFirewall
     /// <summary>Adds the rule for a module that needs it. Elevated (the install).</summary>
     public static void KeepToLan(PluginManifest m)
     {
-        bool lan = m.Has(PluginPermissions.Lan) || m.Has(PluginPermissions.SendFiles) || m.Has(PluginPermissions.ReceiveFiles);
+        bool lan = m.Has(PluginPermissions.Lan) || m.Has(PluginPermissions.SendFiles) || m.Has(PluginPermissions.SendUrls) || m.Has(PluginPermissions.ReceiveFiles);
         if (!lan || m.Has(PluginPermissions.Internet)) return;
         try
         {

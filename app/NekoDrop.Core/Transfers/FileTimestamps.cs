@@ -5,7 +5,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
-using System.Windows.Media.Imaging;
 
 namespace NekoDrop;
 
@@ -195,11 +194,17 @@ internal static class FileTimestamps
 
     // ------------------------------------------------- Media capture timestamp
 
+    /// <summary>
+    /// Optional image EXIF capture-date reader registered by the desktop client (WPF WIC/BitmapDecoder)
+    /// so NekoDrop.Core remains completely free of WPF dependencies.
+    /// </summary>
+    internal static Func<string, DateTime?>? ImageCaptureReader { get; set; }
+
     public static DateTime? TryReadMediaCaptureUtc(string path)
     {
         try
         {
-            if (MediaHelper.IsImage(path)) return TryReadImageCaptureUtc(path);
+            if (MediaTypes.IsImage(path)) return ImageCaptureReader?.Invoke(path);
             var ext = Path.GetExtension(path);
             if (ext.Equals(".mov", StringComparison.OrdinalIgnoreCase) ||
                 ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
@@ -208,48 +213,6 @@ internal static class FileTimestamps
         }
         catch (Exception) { }
         return null;
-    }
-
-    static DateTime? TryReadImageCaptureUtc(string path)
-    {
-        try
-        {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            var decoder = BitmapDecoder.Create(fs, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-            if (decoder.Frames.FirstOrDefault()?.Metadata is not BitmapMetadata meta) return null;
-
-            string? rawOriginal = TryQueryString(meta, "/app1/ifd/exif/{ushort=36867}")
-                               ?? TryQueryString(meta, "/ifd/exif/{ushort=36867}");
-            string? rawOffset = TryQueryString(meta, "/app1/ifd/exif/{ushort=36881}")
-                             ?? TryQueryString(meta, "/ifd/exif/{ushort=36881}");
-
-            if (!string.IsNullOrWhiteSpace(rawOriginal))
-            {
-                var trimmed = rawOriginal.Trim('\0', ' ');
-                if (!string.IsNullOrWhiteSpace(rawOffset))
-                {
-                    var off = rawOffset.Trim('\0', ' ');
-                    if (DateTimeOffset.TryParseExact($"{trimmed} {off}", "yyyy:MM:dd HH:mm:ss zzz",
-                            CultureInfo.InvariantCulture, DateTimeStyles.None, out var dto))
-                        return SanitizeUtc(dto.UtcDateTime);
-                }
-                if (DateTime.TryParseExact(trimmed, "yyyy:MM:dd HH:mm:ss",
-                        CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var localDt))
-                    return SanitizeUtc(localDt.ToUniversalTime());
-            }
-
-            if (!string.IsNullOrWhiteSpace(meta.DateTaken) &&
-                DateTime.TryParse(meta.DateTaken, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var taken))
-                return SanitizeUtc(taken.ToUniversalTime());
-        }
-        catch (Exception) { }
-        return null;
-    }
-
-    static string? TryQueryString(BitmapMetadata meta, string query)
-    {
-        try { return meta.ContainsQuery(query) ? meta.GetQuery(query) as string : null; }
-        catch (Exception) { return null; }
     }
 
     internal static DateTime? TryReadQuickTimeCaptureUtc(string path)

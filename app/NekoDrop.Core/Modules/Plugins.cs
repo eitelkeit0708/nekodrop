@@ -39,12 +39,19 @@ public static class PluginPermissions
     public const string ClipboardRead = "clipboard-read";
     /// <summary>call show_dialog: a window with the module's text, buttons and at most one text box, drawn by nekodrop.</summary>
     public const string Dialog = "dialog";
-    public static readonly string[] All = [Lan, SendFiles, ReceiveFiles, Notify, OpenUrl, Clipboard, Internet, Bluetooth, Wifi, LocalApps, ClipboardRead, Dialog];
+    /// <summary>Receives sanitized radio/service state updates (api 3, no Wi-Fi credentials or SSIDs).</summary>
+    public const string ServiceState = "service-state";
+    /// <summary>Receives web URL sends ({"do":"send_urls",...}, api 3).</summary>
+    public const string SendUrls = "send-urls";
+    /// <summary>Receives in-place LAN address/prefix updates ({"do":"network",...}, api 3).</summary>
+    public const string NetworkEvents = "network-events";
+    public static readonly string[] V3Only = [ServiceState, SendUrls, NetworkEvents];
+    public static readonly string[] All = [Lan, SendFiles, ReceiveFiles, Notify, OpenUrl, Clipboard, Internet, Bluetooth, Wifi, LocalApps, ClipboardRead, Dialog, ServiceState, SendUrls, NetworkEvents];
     /// <summary>
     /// Those the user can turn off for an installed module. The others are what the module is
     /// for (sending, receiving) or are set up by the elevated install (lan, local-apps).
     /// </summary>
-    public static readonly string[] Optional = [Internet, Bluetooth, Wifi, Notify, OpenUrl, Clipboard, ClipboardRead, Dialog];
+    public static readonly string[] Optional = [Internet, Bluetooth, Wifi, Notify, OpenUrl, Clipboard, ClipboardRead, Dialog, ServiceState, NetworkEvents];
 
     /// <summary>Beside the module's own settings; its keys start with a letter, so this is never one of them.</summary>
     const string DeniedKey = "$denied";
@@ -56,6 +63,20 @@ public static class PluginPermissions
         if (allowed) denied.Remove(permission); else denied.Add(permission);
         ModuleSettings.Save(id, DeniedKey, string.Join(",", denied), secret: false);
     }
+}
+
+/// <summary>
+/// Optional runtime capabilities a plugin declares in plugin.json "capabilities" (api 3).
+/// Unlike permissions, capabilities describe protocol features the plugin implements.
+/// </summary>
+public static class PluginCapabilities
+{
+    public const string SendUrls = "send-urls";
+    public const string DynamicNetwork = "dynamic-network";
+    public const string RadioYield = "radio-yield";
+    public const string QrPairing = "qr-pairing";
+    public const string RelayEligible = "relay-eligible";
+    public static readonly string[] All = [SendUrls, DynamicNetwork, RadioYield, QrPairing, RelayEligible];
 }
 
 /// <summary>
@@ -130,10 +151,14 @@ public sealed record PluginManifest(
 {
     public const string FileName = "plugin.json";
     /// <summary>The newest manifest api this nekodrop speaks.</summary>
-    public const int CurrentApi = 2;
+    public const int CurrentApi = 3;
+    /// <summary>Minimum manifest api accepted for new store submissions (permissions enforced).</summary>
+    public const int MinStoreApi = 2;
     public static readonly string[] Categories = ["ui", "protocol", "account", "integration", "tool"];
-    /// <summary>Kinds a third-party module may have (built-in ones may also be ui, account or integration).</summary>
+    /// <summary>Kinds a third-party module may have on api 1-2.</summary>
     public static readonly string[] Kinds = ["transport"];
+    /// <summary>Kinds a third-party module may have on api 3+ (transport or integration).</summary>
+    public static readonly string[] V3Kinds = ["transport", "integration"];
     public static readonly string[] BuiltinKinds = ["transport", "ui", "account", "integration"];
     static readonly Regex IdPattern = new("^[a-z0-9][a-z0-9.-]{2,63}$", RegexOptions.CultureInvariant);
     static readonly Regex VersionPattern = new(@"^\d{1,4}(\.\d{1,4}){1,3}$", RegexOptions.CultureInvariant);
@@ -143,8 +168,9 @@ public sealed record PluginManifest(
     static readonly Regex ModulePattern = new("^[a-z][a-z0-9]{1,31}$", RegexOptions.CultureInvariant);
     static readonly Regex FilePattern = new(@"^[A-Za-z0-9_.\-]{1,64}(\.\*)?$", RegexOptions.CultureInvariant);
 
-    /// <summary>1: the beta's format (send and receive granted, no calls). 2: permissions enforced.</summary>
+    /// <summary>1: beta format (no calls). 2: permissions enforced. 3: integration kind, capabilities, service-state, send-urls, dynamic-network.</summary>
     public int Api { get; init; } = 1;
+    public IReadOnlyList<string> Capabilities { get; init; } = [];
     public IReadOnlyList<PluginSetting> Settings { get; init; } = [];
     /// <summary>One of nekodrop's own modules (only from the manifests built into nekodrop.exe).</summary>
     public bool Builtin { get; init; }
@@ -159,6 +185,9 @@ public sealed record PluginManifest(
         // The 2.7.5-beta-1 format had no permissions: it keeps sending, receiving and the network it had.
         : permission is PluginPermissions.SendFiles or PluginPermissions.ReceiveFiles or PluginPermissions.Internet ||
           permission == PluginPermissions.Lan && Firewall.Count > 0;
+
+    /// <summary>True when an api 3+ manifest declares a runtime capability.</summary>
+    public bool HasCapability(string capability) => Api >= 3 && Capabilities.Contains(capability);
 
     /// <summary>The name in the UI language (zh, zh-Hant, en, ...), falling back to English, then the id.</summary>
     public string DisplayName => PickText(Name) ?? Id;
@@ -237,8 +266,9 @@ public sealed record PluginManifest(
         var version = Str(o, "version");
         if (!VersionPattern.IsMatch(version)) throw new FormatException($"plugin.json: version \"{version}\" must look like 1.2.3");
         var kind = Str(o, "kind");
-        if (!(builtin ? BuiltinKinds : Kinds).Contains(kind))
-            throw new FormatException($"plugin.json: kind \"{kind}\" is not supported (only \"transport\")");
+        var allowedKinds = builtin ? BuiltinKinds : api >= 3 ? V3Kinds : Kinds;
+        if (!allowedKinds.Contains(kind))
+            throw new FormatException($"plugin.json: kind \"{kind}\" is not supported (allowed: {string.Join(", ", allowedKinds)})");
         var category = Str(o, "category", required: false);
         if (category.Length == 0) category = "protocol";
         if (!Categories.Contains(category)) throw new FormatException($"plugin.json: category \"{category}\" is unknown");
@@ -279,8 +309,19 @@ public sealed record PluginManifest(
         {
             if (permissions.FirstOrDefault(p => !PluginPermissions.All.Contains(p)) is { } unknown)
                 throw new FormatException($"plugin.json: permission \"{unknown}\" is unknown");
+            if (api == 2 && permissions.FirstOrDefault(PluginPermissions.V3Only.Contains) is { } v3Perm)
+                throw new FormatException($"plugin.json: permission \"{v3Perm}\" requires api 3 or later");
             if (firewall.Count > 0 && !permissions.Contains(PluginPermissions.Lan))
                 throw new FormatException("plugin.json: firewall rules need the \"lan\" permission");
+        }
+
+        var capabilities = List(o["capabilities"]).Distinct().ToList();
+        if (o["capabilities"] is not null)
+        {
+            if (api < 3) throw new FormatException("plugin.json: \"capabilities\" requires api 3 or later");
+            if (o["capabilities"] is not JsonArray) throw new FormatException("plugin.json: \"capabilities\" must be a list");
+            if (capabilities.FirstOrDefault(c => !PluginCapabilities.All.Contains(c)) is { } unknownCap)
+                throw new FormatException($"plugin.json: capability \"{unknownCap}\" is unknown");
         }
 
         var requires = List(o["requires"]);
@@ -355,7 +396,7 @@ public sealed record PluginManifest(
             type, file.Replace('/', '\\'), args, permissions, requires, firewall,
             Str(o, "publisher", required: false), Str(o, "homepage", required: false))
         {
-            Api = api, Settings = settings, Builtin = isBuiltin, Module = module, Files = files,
+            Api = api, Capabilities = capabilities, Settings = settings, Builtin = isBuiltin, Module = module, Files = files,
         };
     }
 
@@ -409,7 +450,11 @@ public sealed class PluginBridgeEngine : BridgeEngine
     volatile ModuleBluetooth? _bluetooth;
     volatile ModuleLinks? _links;
     volatile bool _radioYield;
+    volatile JsonObject? _lastServiceState;
     readonly SentFileAccess _sent;
+    internal Func<ProcessStartInfo, Settings, IBridgeWorker?>? TestWorkerFactory { get; set; }
+    internal Func<(string Address, int Prefix)?>? TestAddressProvider { get; set; }
+    internal Func<(string Program, string[] Args)?>? TestLauncherProvider { get; set; }
     public PluginManifest Manifest { get; }
     public string Directory { get; }
     public string Protocol => "plugin:" + Manifest.Id;
@@ -450,8 +495,15 @@ public sealed class PluginBridgeEngine : BridgeEngine
         return ["--prefix", prefix.ToString(), "--data", DataFolder];
     }
     protected override void Configure(ProcessStartInfo start) => start.WorkingDirectory = Directory;
-    /// <summary>Bluetooth needs no network: such a module runs without one, with an empty --address.</summary>
-    protected override bool RunsWithoutLan => Allows(PluginPermissions.Bluetooth);
+    /// <summary>Bluetooth, integration plugins, and service-state listeners run even without an active LAN IPv4 address.</summary>
+    protected override bool RunsWithoutLan =>
+        Allows(PluginPermissions.Bluetooth) ||
+        (Manifest.Api >= 3 && Manifest.Kind == "integration") ||
+        (Manifest.Api >= 3 && Allows(PluginPermissions.ServiceState));
+    protected override bool SupportsDynamicNetwork =>
+        Manifest.Api >= 3 && (Manifest.HasCapability(PluginCapabilities.DynamicNetwork) || Allows(PluginPermissions.NetworkEvents));
+    protected override (string Address, int Prefix)? FindAddress() =>
+        TestAddressProvider is not null ? TestAddressProvider() : base.FindAddress();
     protected override string LogLine(string line) => $"plugin {Manifest.Id}: {line}";
 
     /// <summary>
@@ -461,6 +513,7 @@ public sealed class PluginBridgeEngine : BridgeEngine
     /// </summary>
     protected override IBridgeWorker? StartWorker(ProcessStartInfo start, Settings settings)
     {
+        if (TestWorkerFactory is not null) return TestWorkerFactory(start, settings);
         var writable = new List<string> { DataFolder };
         if (Manifest.Has(PluginPermissions.ReceiveFiles) && settings.SaveFolder.Length > 0) writable.Add(settings.SaveFolder);
         // Folders the user picked for this module in its settings.
@@ -501,7 +554,9 @@ public sealed class PluginBridgeEngine : BridgeEngine
 
     /// <summary>How the protocol host routes to this module (its ids carry its prefix; senders are self-asserted).</summary>
     public ProtocolSpec Spec() => new(Protocol, s => !s.PluginsOff.Contains(Manifest.Id), IsPeer, IsRequest,
-        () => Readiness.Yes, () => this, UntrustedNames: true, Resident: true);
+        () => Readiness.Yes, () => this,
+        SendsUrls: Manifest.Has(PluginPermissions.SendUrls),
+        UntrustedNames: true, Resident: true);
 
     /// <summary>The module's settings as it gets them: every declared key, the user's value or the default.</summary>
     public JsonObject ConfigValues()
@@ -533,14 +588,79 @@ public sealed class PluginBridgeEngine : BridgeEngine
         }
     }
 
+    public override void SendUrls(string id, string peer, IReadOnlyList<string> urls)
+    {
+        if (Manifest.Api < 3 || !Manifest.Has(PluginPermissions.SendUrls))
+        {
+            SendFailed(id);
+            return;
+        }
+        var cmd = new JsonObject
+        {
+            ["do"] = "send_urls",
+            ["id"] = id,
+            ["peer"] = peer,
+            ["urls"] = new JsonArray(urls.Select(u => (JsonNode?)JsonValue.Create(u)).ToArray()),
+        };
+        if (!Post(cmd)) SendFailed(id);
+    }
+
     public override void SetRadioYield(bool yield)
     {
         _radioYield = yield;
         _bluetooth?.SetYield(yield);
         _links?.SetYield(yield);
+        if (Manifest.Api >= 3 && Manifest.HasCapability(PluginCapabilities.RadioYield))
+            Post(new JsonObject { ["do"] = "radio_yield", ["on"] = yield });
     }
-    protected override IEnumerable<JsonObject> StartCommands() =>
-        [new JsonObject { ["do"] = "config", ["values"] = JsonNode.Parse(_config) }];
+
+    /// <summary>
+    /// Builds a sanitized NPP-User v3 service_state command with an explicit key allowlist
+    /// so Wi-Fi credentials, SSIDs, and scan results are never exposed to plugins.
+    /// </summary>
+    internal static JsonObject SanitizeServiceState(JsonObject state)
+    {
+        var cmd = new JsonObject { ["do"] = "service_state" };
+        static void CopyString(JsonObject src, JsonObject dst, string key)
+        {
+            if (src[key] is JsonValue v && v.TryGetValue<string>(out var s)) dst[key] = s;
+        }
+        static void CopyBool(JsonObject src, JsonObject dst, string key)
+        {
+            if (src[key] is JsonValue v && v.TryGetValue<bool>(out var b)) dst[key] = b;
+        }
+        static void CopyInt(JsonObject src, JsonObject dst, string key)
+        {
+            if (src[key] is JsonValue v && v.TryGetValue<int>(out var n)) dst[key] = n;
+        }
+        CopyString(state, cmd, "radio");
+        CopyString(state, cmd, "mode");
+        CopyString(state, cmd, "effectiveMode");
+        CopyBool(state, cmd, "modeChanging");
+        CopyInt(state, cmd, "channel");
+        CopyString(state, cmd, "wifi");
+        CopyBool(state, cmd, "deaf");
+        CopyString(state, cmd, "stationTapId");
+        CopyString(state, cmd, "card");
+        return cmd;
+    }
+
+    public override void NotifyServiceState(JsonObject state)
+    {
+        if (Manifest.Api < 3 || !Allows(PluginPermissions.ServiceState)) return;
+        var sanitized = SanitizeServiceState(state);
+        _lastServiceState = sanitized;
+        Post((JsonObject)sanitized.DeepClone());
+    }
+
+    protected override IEnumerable<JsonObject> StartCommands()
+    {
+        yield return new JsonObject { ["do"] = "config", ["values"] = JsonNode.Parse(_config) };
+        if (Manifest.Api >= 3 && Manifest.HasCapability(PluginCapabilities.RadioYield) && _radioYield)
+            yield return new JsonObject { ["do"] = "radio_yield", ["on"] = true };
+        if (Manifest.Api >= 3 && Allows(PluginPermissions.ServiceState) && _lastServiceState is { } st)
+            yield return (JsonObject)st.DeepClone();
+    }
 
     /// <summary>The answer to a call: {"do": "reply", "seq": n, "ok": true} or with "error".</summary>
     public void Reply(long seq, bool ok, string? error = null, string? text = null)
@@ -570,6 +690,7 @@ public sealed class PluginBridgeEngine : BridgeEngine
 
     protected override (string Program, string[] Args)? Launcher()
     {
+        if (TestLauncherProvider is not null) return TestLauncherProvider();
         var file = Path.GetFullPath(Path.Combine(Directory, Manifest.Entry));
         if (!file.StartsWith(Path.GetFullPath(Directory).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
             return null;
@@ -596,7 +717,8 @@ public sealed class PluginBridgeEngine : BridgeEngine
         var ev = o["event"] is JsonValue ev0 && ev0.TryGetValue<string>(out var evs) ? evs : null;
         if (ev is null || !Events.Contains(ev)) return null;
         // What the module declared: devices and sends, deliveries.
-        if ((PeerEvents.Contains(ev) || ev == "send") && !Manifest.Has(PluginPermissions.SendFiles)) return null;
+        if ((PeerEvents.Contains(ev) || ev == "send") &&
+            !Manifest.Has(PluginPermissions.SendFiles) && !Manifest.Has(PluginPermissions.SendUrls)) return null;
         if (RequestEvents.Contains(ev) && !Manifest.Has(PluginPermissions.ReceiveFiles)) return null;
         var copy = (JsonObject)o.DeepClone();
         var id = copy["id"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";

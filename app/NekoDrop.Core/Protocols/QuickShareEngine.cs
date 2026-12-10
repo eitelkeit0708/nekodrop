@@ -28,6 +28,7 @@ public abstract class BridgeEngine : IBridgeEngine
     IBridgeWorker? _worker;
     bool _look;
     string _address = "", _name = "", _folder = "", _key = "";
+    int _prefix;
     public event Action<JsonObject>? Event;
     public event Action<string>? Log;
 
@@ -53,6 +54,8 @@ public abstract class BridgeEngine : IBridgeEngine
     protected bool Post(JsonObject command) { lock (_gate) return Write(command); }
     /// <summary>Also started when the PC has no LAN address (then --address is empty).</summary>
     protected virtual bool RunsWithoutLan => false;
+    /// <summary>When true, IP/prefix changes send {"do":"network",...} in place instead of restarting the worker.</summary>
+    protected virtual bool SupportsDynamicNetwork => false;
     /// <summary>Folder that <see cref="Folder"/> is relative to.</summary>
     protected virtual string Root => AppContext.BaseDirectory;
     /// <summary>
@@ -115,9 +118,17 @@ public abstract class BridgeEngine : IBridgeEngine
         {
             var key = StartKey(settings); // also reads what RunsWithoutLan depends on
             var found = Enabled(settings) ? FindAddress() ?? (RunsWithoutLan ? ("", 0) : null) : null;
-            string? address = found?.Address;
-            if (address is not null && _worker is { HasExited: false } && _address == address &&
-                _name == settings.DeviceName && _folder == settings.SaveFolder && _key == key) return;
+            if (found is { } next && _worker is { HasExited: false } &&
+                _name == settings.DeviceName && _folder == settings.SaveFolder && _key == key)
+            {
+                if (_address == next.Address && _prefix == next.Prefix) return;
+                if (SupportsDynamicNetwork)
+                {
+                    (_address, _prefix) = (next.Address, next.Prefix);
+                    Write(new JsonObject { ["do"] = "network", ["address"] = next.Address, ["prefix"] = next.Prefix });
+                    return;
+                }
+            }
             Stop();
             if (found is not { } here) return;
             if (Launcher() is not { } launch)
@@ -138,7 +149,7 @@ public abstract class BridgeEngine : IBridgeEngine
                 var worker = StartWorker(start, settings);
                 if (worker is null) return;
                 _worker = worker;
-                (_address, _name, _folder, _key) = (here.Address, settings.DeviceName, settings.SaveFolder, key);
+                (_address, _prefix, _name, _folder, _key) = (here.Address, here.Prefix, settings.DeviceName, settings.SaveFolder, key);
                 worker.Output += line =>
                 {
                     if (!ReferenceEquals(_worker, worker)) return;
@@ -174,6 +185,8 @@ public abstract class BridgeEngine : IBridgeEngine
     public void Answer(string id, bool accept) { lock (_gate) Write(new() { ["do"] = "answer", ["id"] = id, ["accept"] = accept }); }
     public void Cancel(string id) { lock (_gate) Write(new() { ["do"] = "cancel", ["id"] = id }); }
     public virtual void SetRadioYield(bool yield) { }
+    public virtual void NotifyServiceState(JsonObject state) { }
+    public virtual void SendUrls(string id, string peer, IReadOnlyList<string> urls) => throw new NotSupportedException();
     protected static JsonObject SendCommand(string id, string peer, IEnumerable<string> files) => new()
     {
         ["do"] = "send", ["id"] = id, ["peer"] = peer,

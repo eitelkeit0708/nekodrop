@@ -9,7 +9,7 @@ static class ProtocolCatalog
 {
     public static ProtocolSpec[] Create() =>
     [
-        new(RelayEnd.Mta, s => s.MtaOn, MtaEngine.IsMtaPeer, MtaEngine.IsMtaRequest,
+        new("mta2", s => s.MtaOn, MtaEngine.IsMtaPeer, MtaEngine.IsMtaRequest,
             DetectBluetoothLe, () => new MtaEngine()),
         new(LocalSendEngine.ProtocolName, s => s.LocalSendOn, LocalSendEngine.IsPeer, LocalSendEngine.IsRequest,
             () => Readiness.Yes, () => new LocalSendEngine(), SendsUrls: true),

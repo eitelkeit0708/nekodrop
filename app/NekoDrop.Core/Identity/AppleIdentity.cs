@@ -19,11 +19,23 @@ internal static class AppleIdentity
         File.Exists(Path.Combine(Dir, "certificate.der")) && File.Exists(Path.Combine(Dir, "key.pk8.der")) &&
         File.Exists(Path.Combine(Dir, "validation_record.cms"));
 
-    internal static bool InUse => App.Instance.Settings.AppleIdOn && Present;
+    /// <summary>
+    /// Registered by the desktop client so <see cref="InUse"/> and <see cref="Receiving"/> can read
+    /// live app/model state without coupling NekoDrop.Core to WPF App.
+    /// </summary>
+    internal static Func<(bool AppleIdOn, bool Allow, string Receive)>? RuntimeStateProvider { get; set; }
+
+    internal static bool InUse => (RuntimeStateProvider?.Invoke().AppleIdOn ?? false) && Present;
 
     /// <summary>Who can send to this PC right now: "off", "contacts" or "everyone".</summary>
-    internal static string Receiving =>
-        !App.Instance.Model.Allow ? "off" : App.Instance.Settings.Receive == "contacts" && InUse ? "contacts" : "everyone";
+    internal static string Receiving
+    {
+        get
+        {
+            var state = RuntimeStateProvider?.Invoke() ?? (false, false, "everyone");
+            return !state.Allow ? "off" : state.Receive == "contacts" && state.AppleIdOn && Present ? "contacts" : "everyone";
+        }
+    }
 
     /// <summary>"appleid" (signed in here) or "mac" (imported), "" without one.</summary>
     internal static string Source => Read("source.txt").Trim();

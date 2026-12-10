@@ -1860,9 +1860,9 @@ public sealed class MtaEngine : IShareProtocol
 
     static string ComputeMimeType(List<FileInfo> files)
     {
-        if (files.All(f => MediaHelper.IsImage(f.FullName)))
+        if (files.All(f => MediaTypes.IsImage(f.FullName)))
             return files.Count == 1 && files[0].Extension.Equals(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
-        if (files.All(f => MediaHelper.IsMotion(f.FullName))) return "video/mp4";
+        if (files.All(f => MediaTypes.IsMotion(f.FullName))) return "video/mp4";
         return "*/*";
     }
 
