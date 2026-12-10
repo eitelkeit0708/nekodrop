@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-only
+using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using Microsoft.Win32;
 
-namespace NekoDrop.Service;
+namespace NekoDrop.Contracts;
 
-static class StationTap
+/// <summary>
+/// Locates and validates nekodrop's dedicated TAP-Windows station adapter (tap0901).
+/// Shared between NekoDropService and FlClashLink.
+/// </summary>
+public static class StationTap
 {
-    // Keep the order in sync with setup-tap.ps1. Other VPNs can also use tap0901.
+    // Keep the order in sync with installer/setup-tap.ps1. Other VPNs can also use tap0901.
     static readonly string[] Names = ["nekodrop", "nekodrop-tap", "nekodrop-tap-backup"];
     const string NetworkClass = "{4D36E972-E325-11CE-BFC1-08002BE10318}";
 
@@ -23,9 +29,9 @@ static class StationTap
         return usable ? nic : null;
     }
 
-    internal static bool RoutableIpv4(System.Net.IPAddress address) =>
-        address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
-        !address.Equals(System.Net.IPAddress.Any) && !System.Net.IPAddress.IsLoopback(address) &&
+    public static bool RoutableIpv4(IPAddress address) =>
+        address.AddressFamily == AddressFamily.InterNetwork &&
+        !address.Equals(IPAddress.Any) && !IPAddress.IsLoopback(address) &&
         address.GetAddressBytes() is not [169, 254, _, _];
 
     public static NetworkInterface? Find(Guid? interfaceId = null, bool canonicalOnly = false) =>

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 using System.IO;
 using System.Net.Http;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using NekoDrop.Contracts;
 
 namespace NekoDrop;
 
@@ -62,11 +62,7 @@ public static class StoreCatalog
     /// release that drops the old key and adds a new backup, then retire the old
     /// key from CI. Old clients keep working through the backup until they update.
     /// </summary>
-    internal static readonly string[] PublicKeys =
-    [
-        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELKLEF5nUI+qxa132QWpPheErEKl4fkqoe2fqhUFYxwthDmu3IM+UP0CGRWC28ccovWd0yhnaxON3QGFP/9/Cng==",
-        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1UzFpMABlE+j2FHIALNuPZeaLXCZsj6r4LvBCQxCLdllUkIVLJOi3NZNyUkKP5BBgX7HwUGbtGhKFJwkqlCO8A==",
-    ];
+    internal static string[] PublicKeys => ServiceProtocol.OfficialStorePublicKeys;
     static readonly Regex RepoPattern = new(@"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$", RegexOptions.CultureInvariant);
     static readonly Regex HexPattern = new("^[0-9a-f]{64}$", RegexOptions.CultureInvariant);
 
@@ -85,21 +81,8 @@ public static class StoreCatalog
     /// by one of the trusted keys: one base64 DER signature per line (index.json.sig
     /// may carry several while keys are being rotated).
     /// </summary>
-    public static bool Verify(byte[] data, string signatures, IEnumerable<string>? publicKeys = null)
-    {
-        var lines = signatures.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        foreach (var publicKey in publicKeys ?? PublicKeys)
-            foreach (var line in lines.Take(8))
-                try
-                {
-                    using var key = ECDsa.Create();
-                    key.ImportSubjectPublicKeyInfo(Convert.FromBase64String(publicKey), out _);
-                    if (key.VerifyData(data, Convert.FromBase64String(line), HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence))
-                        return true;
-                }
-                catch (Exception e) when (e is FormatException or CryptographicException) { }
-        return false;
-    }
+    public static bool Verify(byte[] data, string signatures, IEnumerable<string>? publicKeys = null) =>
+        ServiceProtocol.VerifyEcdsaP256(data, signatures, publicKeys ?? PublicKeys);
 
     /// <summary>
     /// Reads an index.json: {"format": 1, "plugins": [{"manifest": {plugin.json},

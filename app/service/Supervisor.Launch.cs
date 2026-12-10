@@ -251,7 +251,7 @@ public sealed partial class Supervisor
                 }
                 _runningJoinOrigin = ReferenceEquals(stationNet, _net) ? _joinOrigin : JoinOrigin.Inherited;
                 _runningUserChose = _userChose;
-                radio = _radio = Spawn(Path.Combine(_root, "radio", launch.ExeName), launch.Args, line => OnRadioLine(line, gen));
+                radio = _radio = Spawn(launch.ExePath ?? Path.Combine(_root, "radio", launch.ExeName), launch.Args, line => OnRadioLine(line, gen));
                 if (channel == requestedChannel) commitChannelMove?.Invoke();
             }
             lock (_lock)
@@ -461,6 +461,7 @@ public sealed partial class Supervisor
         _profile = card.Profile;
         _cardLabel = $"{card.Profile.VendorName} {card.Profile.FamilyName}";
         _caps = card.Profile.Capabilities;
+        if (card.Profile.Bus == RadioBusKind.Usb && string.IsNullOrEmpty(card.Profile.ProxyInfName)) return;
         if (card.Started && Card.TakenByProxy(card)) return;
         // Only the vendor's INF is the one to give the card back to, never the proxy's (issue #12).
         // Not checked against the vendor's provider names: OEM repackages of

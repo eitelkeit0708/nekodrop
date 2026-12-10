@@ -65,6 +65,12 @@ public sealed partial class Supervisor
             Say("Wi-Fi: the PCI card being returned is not present");
             return false;
         }
+        // USB adapters without a custom proxy INF stay on their native driver (e.g. WinUSB).
+        if (card.Profile.Bus == RadioBusKind.Usb && string.IsNullOrEmpty(card.Profile.ProxyInfName))
+        {
+            lock (_lock) { _vendorDriverReturned = true; _takenCard = null; }
+            return true;
+        }
         // Ours (running or not), or left with no driver by a failed bind: the vendor's driver goes back on.
         var ours = Card.BoundToProxy(card);
         if (!ours && card.InfPath != "")

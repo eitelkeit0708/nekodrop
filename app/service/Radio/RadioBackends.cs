@@ -182,8 +182,8 @@ public static class RadioBackends
     public static IChipModule Chip(ChipKind chip) =>
         Vendor(chip).Chips.FirstOrDefault(c => c.Kind == chip) ?? throw new NotSupportedException($"no chip module for {chip}");
 
-    /// <summary>The chip module of a card.</summary>
-    public static IChipModule Module(this AdapterProfile profile) => Chip(profile.Chip);
+    /// <summary>The chip module of a card (NPP-Radio v1 plugin module or built-in chip).</summary>
+    public static IChipModule Module(this AdapterProfile profile) => profile.PluginModule ?? Chip(profile.Chip);
 
     /// <summary>Which vendor backends exist so far (self-test: only the detected vendor's).</summary>
     public static IEnumerable<RadioVendor> LoadedVendors => Vendors.Where(v => v.Value.IsValueCreated).Select(v => v.Key);

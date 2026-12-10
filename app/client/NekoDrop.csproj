@@ -20,6 +20,7 @@
     <SatelliteResourceLanguages>zh-Hans;zh-Hant;en;fr;es;ko;ja;ru;uk</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../NekoDrop.Contracts/NekoDrop.Contracts.csproj" />
     <EmbeddedResource Include="Locales/*.json" WithCulture="false" LogicalName="NekoDrop.Locales.%(Filename)%(Extension)" />
     <!-- nekodrop's own modules, in the same plugin.json format as third-party ones (docs/MODULE-GUIDE.md) -->
     <EmbeddedResource Include="modules/**/plugin.json" WithCulture="false" LogicalName="NekoDrop.Modules.%(RecursiveDir)%(Filename)%(Extension)" />

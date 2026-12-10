@@ -41,10 +41,14 @@ public sealed record AdapterCapabilities(bool SupportsConcurrentWifi, bool Suppo
 public sealed record AdapterProfile(string VendorId, string DeviceId, string VendorName, string FamilyName,
                                     ChipKind Chip, AdapterCapabilities Capabilities,
                                     string ProxyInfName, string ProxyService, string ProxyProvider,
-                                    string[] VendorProviderPatterns, bool Active, string? RadioFamily = null)
+                                    string[] VendorProviderPatterns, bool Active, string? RadioFamily = null,
+                                    RadioBusKind Bus = RadioBusKind.Pcie, PluginChipModule? PluginModule = null,
+                                    RadioAdapterMatch? PluginMatch = null)
 {
     /// <summary>The hardware ID Windows binds a driver to (UpdateDriverForPlugAndPlayDevices).</summary>
-    public string HardwareId => $"PCI\\VEN_{VendorId}&DEV_{DeviceId}";
+    public string HardwareId => Bus == RadioBusKind.Usb
+        ? $"USB\\VID_{VendorId}&PID_{DeviceId}"
+        : $"PCI\\VEN_{VendorId}&DEV_{DeviceId}";
 
     /// <summary>The proxy INF's name without extension, as found inside a renamed oemNN.inf (issue #12).</summary>
     public string ProxyInfStem => Path.GetFileNameWithoutExtension(ProxyInfName);
@@ -183,24 +187,10 @@ public static class CardCatalog
     /// in any case. The device ID must end at '&amp;', '\' or the end, so
     /// "DEV_43F01" is not "DEV_43F0".
     /// </summary>
-    public static bool TryParsePciId(string instanceId, out string vendorId, out string deviceId)
-    {
-        vendorId = deviceId = "";
-        const string pci = "PCI\\VEN_", dev = "&DEV_";
-        var s = instanceId ?? "";
-        if (s.Length < pci.Length + 4 + dev.Length + 4 || !s.StartsWith(pci, StringComparison.OrdinalIgnoreCase)) return false;
-        var v = s.Substring(pci.Length, 4);
-        if (!IsHex4(v) || string.Compare(s, pci.Length + 4, dev, 0, dev.Length, StringComparison.OrdinalIgnoreCase) != 0) return false;
-        var at = pci.Length + 4 + dev.Length;
-        var d = s.Substring(at, 4);
-        if (!IsHex4(d)) return false;
-        if (s.Length > at + 4 && s[at + 4] is not ('&' or '\\')) return false;
-        vendorId = v.ToUpperInvariant();
-        deviceId = d.ToUpperInvariant();
-        return true;
-    }
+    public static bool TryParsePciId(string instanceId, out string vendorId, out string deviceId) =>
+        RadioHardwareId.TryParsePciId(instanceId, out vendorId, out deviceId);
 
-    static bool IsHex4(string s) => s.Length == 4 && s.All(Uri.IsHexDigit);
+    static bool IsHex4(string s) => RadioHardwareId.IsHex4(s);
 
     const string Ax201SofHrId = @"PCI\VEN_8086&DEV_7AF0&SUBSYS_00748086";
     internal static readonly AdapterProfile Ax201SofHr = Intel("7AF0", "AX201 (SoF/HR2)");
@@ -214,15 +204,19 @@ public static class CardCatalog
     /// <summary>The profile of a card the service takes, or null (unknown, Ethernet, or listed but not active).</summary>
     public static AdapterProfile? MatchActive(string instanceId) => Classify(instanceId) is { Active: true } p ? p : null;
 
-    /// <summary>Any listed profile, active or not (diagnostics and the self-test).</summary>
+    /// <summary>Any listed profile (built-in or NPP-Radio v1 plugin), active or not.</summary>
     public static AdapterProfile? Classify(string instanceId)
     {
-        if (!TryParsePciId(instanceId, out var vendor, out var device)) return null;
-        if (instanceId.StartsWith(Ax201SofHrId, StringComparison.OrdinalIgnoreCase) &&
-            (instanceId.Length == Ax201SofHrId.Length || instanceId[Ax201SofHrId.Length] is '&' or '\\'))
-            return Ax201SofHr;
-        if (Ax211BzId.IsMatch(instanceId)) return Ax211Bz;
-        return AllProfiles.FirstOrDefault(profile => profile.VendorId == vendor && profile.DeviceId == device);
+        if (TryParsePciId(instanceId, out var vendor, out var device))
+        {
+            if (instanceId.StartsWith(Ax201SofHrId, StringComparison.OrdinalIgnoreCase) &&
+                (instanceId.Length == Ax201SofHrId.Length || instanceId[Ax201SofHrId.Length] is '&' or '\\'))
+                return Ax201SofHr;
+            if (Ax211BzId.IsMatch(instanceId)) return Ax211Bz;
+            if (AllProfiles.FirstOrDefault(profile => profile.VendorId == vendor && profile.DeviceId == device) is { } builtin)
+                return builtin;
+        }
+        return RadioPluginHost.FindProfile(instanceId);
     }
 
     /// <summary>
@@ -234,12 +228,12 @@ public static class CardCatalog
     public static NetMode EffectiveMode(NetMode requested, AdapterCapabilities caps) =>
         requested == NetMode.Concurrent && !caps.SupportsConcurrentWifi ? NetMode.OnDemand : requested;
 
-    /// <summary>Executable name under radio\ and arguments for launching a card's radio daemon.</summary>
-    public sealed record RadioLaunch(string ExeName, IReadOnlyList<string> Args, bool? AwdlHe80Override);
+    /// <summary>Executable name under radio\ (or full plugin path) and arguments for launching a card's radio daemon.</summary>
+    public sealed record RadioLaunch(string ExeName, IReadOnlyList<string> Args, bool? AwdlHe80Override, string? ExePath = null);
 
     /// <summary>
     /// The radio daemon and its arguments for a card: its chip module adapts the
-    /// start, its vendor's backend builds the command line (Radio/RadioBackends.cs).
+    /// start, its vendor's backend (or NPP-Radio v1 plugin) builds the command line.
     /// </summary>
     public static RadioLaunch BuildRadioLaunch(
         AdapterProfile profile, int channel,
@@ -249,11 +243,21 @@ public static class CardCatalog
         var chip = profile.Module();
         var start = chip.Adapt(new RadioStart(profile, channel, country, staConf, aggregate, fastUnlock, coexPlan,
                                               btCoexBalanced, highThroughput, ax201SofChannel149Test20MHz));
-        var args = RadioBackends.Vendor(chip.Vendor).BuildArgs(chip, start);
+        IReadOnlyList<string> args;
+        string? exePath = null;
+        if (profile.PluginModule is { } plugin)
+        {
+            args = plugin.BuildArgs(start);
+            exePath = plugin.ExeFullPath;
+        }
+        else
+        {
+            args = RadioBackends.Vendor(chip.Vendor).BuildArgs(chip, start);
+        }
         // awdld advertises HE80 only where the radio takes --he80 too.
         bool? awdlHe80 = start.AwdlHe80Off || !chip.Supported(profile).HasFlag(RadioOptions.HighThroughput) ? false
             : chip.AwdlHe80FollowsRadio ? args.Contains("--he80") : null;
-        return new RadioLaunch(chip.ExeName, args, awdlHe80);
+        return new RadioLaunch(chip.ExeName, args, awdlHe80, exePath);
     }
 
     /// <summary>The experimental options a card's radio acts on (Settings greys out the rest).</summary>

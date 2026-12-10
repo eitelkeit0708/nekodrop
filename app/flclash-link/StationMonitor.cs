@@ -3,7 +3,7 @@ using System.IO.Pipes;
 using System.Net.NetworkInformation;
 using System.Security.Principal;
 using System.Text.Json;
-using NekoDrop.Service;
+using NekoDrop.Contracts;
 
 namespace NekoDrop.FlClashLink;
 
@@ -15,7 +15,7 @@ sealed class StationMonitor : IDisposable
     Guid? _connected;
     bool _receivedState;
 
-    public StationMonitor() : this("nekodrop") { }
+    public StationMonitor() : this(ServiceProtocol.ControlPipeName) { }
 
     internal StationMonitor(string pipeName)
     {
@@ -37,6 +37,12 @@ sealed class StationMonitor : IDisposable
                 using var pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.In,
                     PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
                 await pipe.ConnectAsync(1500, stop);
+                if (!PipeTrust.IsTrustedPipeServer(pipe))
+                {
+                    Update(null);
+                    await Task.Delay(800, stop);
+                    continue;
+                }
                 using var reader = new StreamReader(pipe);
                 while (await reader.ReadLineAsync(stop) is { } line)
                 {

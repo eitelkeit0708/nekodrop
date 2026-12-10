@@ -116,7 +116,30 @@ public static class Card
             }
         }
         finally { SetupDiDestroyDeviceInfoList(set); }
-        return manual;
+        if (manual is not null) return manual;
+
+        // If an NPP-Radio v1 plugin registered USB adapters, enumerate USB devices too.
+        if (RadioPluginHost.HasUsbPlugins)
+        {
+            var usbSet = SetupDiGetClassDevsW(IntPtr.Zero, "USB", IntPtr.Zero, DIGCF_PRESENT | DIGCF_ALLCLASSES);
+            if (usbSet != new IntPtr(-1))
+            {
+                try
+                {
+                    var data = new SP_DEVINFO_DATA { cbSize = (uint)Marshal.SizeOf<SP_DEVINFO_DATA>() };
+                    for (uint i = 0; SetupDiEnumDeviceInfo(usbSet, i, ref data); i++)
+                    {
+                        var id = InstanceId(usbSet, ref data);
+                        if (instanceId is not null && !id.Equals(instanceId, StringComparison.OrdinalIgnoreCase)) continue;
+                        var profile = CardCatalog.MatchActive(id);
+                        if (profile is null) continue;
+                        return Describe(usbSet, ref data, id, profile);
+                    }
+                }
+                finally { SetupDiDestroyDeviceInfoList(usbSet); }
+            }
+        }
+        return null;
     }
 
     static Info Describe(IntPtr set, ref SP_DEVINFO_DATA data, string id, AdapterProfile profile)
