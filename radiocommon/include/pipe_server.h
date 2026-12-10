@@ -1,19 +1,26 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* Server end of the radio link: one named pipe instance, one client at a time.
- * Overlapped, because one thread reads while another writes. */
+/* Unified server end of the radio link: one named pipe instance, one client at a time.
+ * Overlapped I/O with optional zero-copy shared-memory data plane (RadioShmServer).
+ * Publishes `_connected` only after RADIO_LINK_HELLO leaves so RX frames can never precede HELLO. */
 #pragma once
 
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <sddl.h>
 
 #include <algorithm>
 #include <atomic>
+#include <concepts>
 #include <cstdint>
 #include <cstring>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -23,47 +30,38 @@
 
 class PipeServer {
 public:
-  /* `stopping` is polled while an operation waits, so a blocked read or
-   * connect ends soon after the daemon is asked to stop. */
+  template <typename B>
+    requires std::same_as<B, bool>
   PipeServer(const std::string &name, std::function<bool()> stopping,
-             DWORD buffer_bytes = kBufferBytes)
+             B enable_shm, DWORD buffer_bytes = kBufferBytes)
       : _stopping(std::move(stopping)) {
-    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, FALSE};
-    PSECURITY_DESCRIPTOR sd = nullptr;
-    if (ConvertStringSecurityDescriptorToSecurityDescriptorA(
-            "D:P(A;;GA;;;SY)(A;;GA;;;BA)", SDDL_REVISION_1, &sd, nullptr)) {
-      sa.lpSecurityDescriptor = sd;
-      _handle = CreateNamedPipeA(name.c_str(),
-                                 PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED |
-                                     FILE_FLAG_FIRST_PIPE_INSTANCE,
-                                 PIPE_TYPE_BYTE | PIPE_READMODE_BYTE |
-                                     PIPE_REJECT_REMOTE_CLIENTS,
-                                 1, buffer_bytes, buffer_bytes, 0, &sa);
-      LocalFree(sd);
-    }
-    _read_event = CreateEventA(nullptr, TRUE, FALSE, nullptr);
-    _write_event = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+    if (enable_shm) _shm.emplace();
+    init_pipe(name, buffer_bytes);
   }
+
+  PipeServer(const std::string &name, std::function<bool()> stopping)
+      : PipeServer(name, std::move(stopping), true, kBufferBytes) {}
+
+  PipeServer(const std::string &name, std::function<bool()> stopping, DWORD buffer_bytes)
+      : PipeServer(name, std::move(stopping), true, buffer_bytes) {}
+
   ~PipeServer() {
     if (_handle != INVALID_HANDLE_VALUE) CloseHandle(_handle);
-    CloseHandle(_read_event);
-    CloseHandle(_write_event);
+    if (_read_event) CloseHandle(_read_event);
+    if (_write_event) CloseHandle(_write_event);
   }
   PipeServer(const PipeServer &) = delete;
   PipeServer &operator=(const PipeServer &) = delete;
 
   bool valid() const { return _handle != INVALID_HANDLE_VALUE; }
   bool connected() const { return _connected; }
-  bool shm_active() const { return _shm.active(); }
-  uint8_t shm_cap_flag() const { return _shm.cap_flag(); }
-  HANDLE shm_tx_event() const { return _shm.tx_event(); }
-  bool arm_shm_tx_wait() { return !_connected || _shm.arm_tx_wait(); }
-  void disarm_shm_tx_wait() { _shm.disarm_tx_wait(); }
-  bool pop_shm_tx(std::vector<uint8_t> &out) { return _connected && _shm.pop_tx(out); }
+  bool shm_active() const { return _shm && _shm->active(); }
+  uint8_t shm_cap_flag() const { return _shm ? _shm->cap_flag() : 0; }
+  HANDLE shm_tx_event() const { return _shm ? _shm->tx_event() : nullptr; }
+  bool arm_shm_tx_wait() { return !_connected || !_shm || _shm->arm_tx_wait(); }
+  void disarm_shm_tx_wait() { if (_shm) _shm->disarm_tx_wait(); }
+  bool pop_shm_tx(std::vector<uint8_t> &out) { return _connected && _shm && _shm->pop_tx(out); }
 
-  /* A client that connected and already left still counts as connected here:
-   * its departure shows up as a failed first read. _connected is published only
-   * once RADIO_LINK_HELLO leaves so RX frames can never precede HELLO. */
   bool wait_for_client() {
     OVERLAPPED io{};
     io.hEvent = _read_event;
@@ -80,11 +78,10 @@ public:
     _connected = false;
     _pending_hello = true;
     _rx_batch.clear();
-    _shm.reset();
+    if (_shm) _shm->reset();
     return true;
   }
 
-  /* Frees the single pipe instance for the next client. */
   void drop_client() {
     _connected = false;
     {
@@ -96,8 +93,6 @@ public:
     DisconnectNamedPipe(_handle);
   }
 
-  /* Whether read_exact would hand over `length` bytes without waiting for
-   * the client: they were read along with what came before them. */
   bool buffered(DWORD length) const { return _filled - _taken >= length; }
 
   bool read_exact(void *data, DWORD length) {
@@ -113,6 +108,11 @@ public:
     return true;
   }
 
+  bool send_hello(const radio_link_hello &hello) {
+    return send(RADIO_LINK_HELLO,
+                std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&hello), sizeof(hello)));
+  }
+
   bool send(radio_link_type type, std::span<const uint8_t> payload) {
     std::lock_guard<std::mutex> lock(_write_mutex);
     const bool is_hello = type == RADIO_LINK_HELLO && _pending_hello;
@@ -126,7 +126,6 @@ public:
     }
     const radio_link_header header{static_cast<uint16_t>(type), 0,
                                    static_cast<uint32_t>(payload.size())};
-    /* One write for the two: a frame is then one system call, not two. */
     _out.resize(sizeof(header) + payload.size());
     std::memcpy(_out.data(), &header, sizeof(header));
     if (!payload.empty())
@@ -139,14 +138,13 @@ public:
     return ok;
   }
 
-  /* Zero-copy segmented RX push (radiotap header + DMA MPDU body). */
   bool queue_rx(std::span<const uint8_t> hdr, std::span<const uint8_t> body) {
     if (!_connected) return false;
     const size_t total_len = hdr.size() + body.size();
     if (total_len > RADIO_LINK_MAX_PAYLOAD) return false;
-    if (_shm.client_ready()) {
-      (void)_shm.push_rx_parts(hdr.data(), static_cast<uint32_t>(hdr.size()),
-                               body.data(), static_cast<uint32_t>(body.size()), false);
+    if (_shm && _shm->client_ready()) {
+      (void)_shm->push_rx_parts(hdr.data(), static_cast<uint32_t>(hdr.size()),
+                                body.data(), static_cast<uint32_t>(body.size()), false);
       return true;
     }
     std::lock_guard<std::mutex> lock(_write_mutex);
@@ -167,8 +165,6 @@ public:
     return true;
   }
 
-  /* Appends a framed packet into the RX data plane: zero-copy shared-memory
-   * ring when the client enabled SHM, otherwise batched over the Named Pipe. */
   bool queue_send(radio_link_type type, std::span<const uint8_t> payload) {
     if (type == RADIO_LINK_RX) return queue_rx({}, payload);
     if (!_connected) return false;
@@ -191,8 +187,8 @@ public:
 
   bool flush_send() {
     if (!_connected) return false;
-    if (_shm.client_ready()) {
-      _shm.wake_rx();
+    if (_shm && _shm->client_ready()) {
+      _shm->wake_rx();
       return true;
     }
     std::lock_guard<std::mutex> lock(_write_mutex);
@@ -202,12 +198,10 @@ public:
     return ok;
   }
 
-  /* Writes a pre-framed batch of radio_link messages; routes RADIO_LINK_RX
-   * through shared memory when active so callers get zero-pipe RX for free. */
   bool send_raw(std::span<const uint8_t> bytes) {
     if (!_connected) return false;
     if (bytes.empty()) return true;
-    if (_shm.client_ready()) {
+    if (_shm && _shm->client_ready()) {
       size_t off = 0;
       bool pushed = false;
       while (off + sizeof(radio_link_header) <= bytes.size()) {
@@ -216,12 +210,12 @@ public:
         off += sizeof(hdr);
         if (off + hdr.length > bytes.size()) break;
         if (hdr.type == RADIO_LINK_RX) {
-          (void)_shm.push_rx(bytes.data() + off, hdr.length, false);
+          (void)_shm->push_rx(bytes.data() + off, hdr.length, false);
           pushed = true;
         }
         off += hdr.length;
       }
-      if (pushed) _shm.wake_rx();
+      if (pushed) _shm->wake_rx();
       return true;
     }
     std::lock_guard<std::mutex> lock(_write_mutex);
@@ -238,12 +232,29 @@ private:
   static constexpr size_t kBatchFlushBytes = 32768;
   static constexpr DWORD kStopPollMs = 100;
 
+  void init_pipe(const std::string &name, DWORD buffer_bytes) {
+    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, FALSE};
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorA(
+            "D:P(A;;GA;;;SY)(A;;GA;;;BA)", SDDL_REVISION_1, &sd, nullptr)) {
+      sa.lpSecurityDescriptor = sd;
+      _handle = CreateNamedPipeA(name.c_str(),
+                                 PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED |
+                                     FILE_FLAG_FIRST_PIPE_INSTANCE,
+                                 PIPE_TYPE_BYTE | PIPE_READMODE_BYTE |
+                                     PIPE_REJECT_REMOTE_CLIENTS,
+                                 1, buffer_bytes, buffer_bytes, 0, &sa);
+      LocalFree(sd);
+    }
+    _read_event = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+    _write_event = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+  }
+
   bool disconnect() {
     _connected = false;
     return false;
   }
 
-  /* Reads all the client has written so far, waiting for the first byte. */
   bool refill() {
     OVERLAPPED io{};
     io.hEvent = _read_event;
@@ -294,5 +305,5 @@ private:
   std::vector<uint8_t> _rx_batch; /* under _write_mutex */
   std::vector<uint8_t> _in = std::vector<uint8_t>(kBufferBytes);
   DWORD _taken = 0, _filled = 0;
-  RadioShmServer _shm;
+  std::optional<RadioShmServer> _shm;
 };

@@ -192,6 +192,24 @@ internal static class RadioPluginSelfTest
                   "legacy lower-case awdl rx stats");
         }
 
+        // 5. Validate built-in radio.json manifests when running inside the source checkout.
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "NekoDrop.sln")))
+            dir = dir.Parent;
+        if (dir is not null)
+        {
+            foreach (var rel in new[] { "iwxradio", "mtradio", "mtkradio", "rtw89radio" })
+            {
+                var path = Path.Combine(dir.FullName, rel, "radio.json");
+                Check(File.Exists(path), $"{rel}/radio.json exists");
+                if (File.Exists(path))
+                {
+                    var m = RadioPluginManifest.Parse(File.ReadAllText(path));
+                    Check(m.Adapters.Count > 0, $"{rel}/radio.json lists adapters");
+                }
+            }
+        }
+
         return fail;
     }
 }

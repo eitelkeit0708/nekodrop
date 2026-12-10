@@ -17,7 +17,7 @@
 
 #include "mtk_dma.h"
 #include "mtk_regs.h"
-#include "../../iwxradio/src/proxy.h"
+#include "proxy.h"
 
 namespace mtk {
 

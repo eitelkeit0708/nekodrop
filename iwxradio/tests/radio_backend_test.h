@@ -15,7 +15,7 @@
 #include <cstdio>
 #include <string>
 
-#include "../src/radio_backend.h"
+#include "radio_backend.h"
 
 namespace radio_backend_test {
 
