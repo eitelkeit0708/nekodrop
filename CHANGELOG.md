@@ -6,6 +6,10 @@
 
 ---
 
+## v2.9.8 (Preview / 预览版)
+
+- **修复安装包下载完、程序却还停在旧版本的问题。** 安装器不再调用本机的 C# 编译器，遇到占用中的旧程序文件会先换名，再装入新文件。 / Fixed an update that could download successfully but leave the old app installed. Setup now moves locked files aside without invoking the local C# compiler.
+
 ## v2.9.7 (Preview / 预览版)
 
 - **Apple ID 验证后遇到 503，在同一次登录里重试**（[#421](https://github.com/zheznanohana/nekodrop/issues/421)）。Apple 给出等待时间时会按提示重试，不再因为这类故障切换登录配置、重新跑验证。 / After Apple ID verification, retry temporary server errors within the same sign-in flow.

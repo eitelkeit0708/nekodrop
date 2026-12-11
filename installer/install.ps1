@@ -359,6 +359,47 @@ function Resolve-NekoModules([string]$Spec) {
   return [pscustomobject]@{ Chosen = @($all | Where-Object { $_ -in $chosen }) }
 }
 
+# Walk the installation, not any junction or symbolic link inside it.
+function Get-NekoPayloadFiles([string]$Root) {
+  $pending = New-Object 'System.Collections.Generic.Stack[string]'
+  $pending.Push([IO.Path]::GetFullPath($Root))
+  while ($pending.Count) {
+    $next = $pending.Pop()
+    foreach ($entry in (Get-ChildItem -LiteralPath $next -Force -ErrorAction SilentlyContinue)) {
+      if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+      if ($entry.PSIsContainer) { $pending.Push($entry.FullName) }
+      else { $entry }
+    }
+  }
+}
+
+function Clear-NekoImageBackups([string]$Root) {
+  Get-NekoPayloadFiles $Root | Where-Object {
+    $_.Name -match '^(?:.+\.exe|nekodrop-shell\.dll)\.\d{14}(?:-[a-f0-9]{32})?\.old$'
+  } | ForEach-Object {
+    Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Move-NekoImageIfLocked([string]$Image) {
+  try {
+    $probe = [IO.File]::Open($Image, 'Open', 'ReadWrite', 'None')
+    $probe.Dispose()
+    return
+  } catch {
+    if (-not (Test-Path -LiteralPath $Image -PathType Leaf)) { return }
+  }
+  # Windows lets a loaded image be renamed. Keep it alongside the new copy
+  # until the owner exits; setup cleans up the old copies without a compiler.
+  $aside = "$Image.$((Get-Date).ToString('yyyyMMddHHmmss'))-$([Guid]::NewGuid().ToString('N')).old"
+  try {
+    Move-Item -LiteralPath $Image -Destination $aside -ErrorAction Stop
+    $aside
+  } catch {
+    Write-Warning ("Could not move {0} aside: {1}" -f [IO.Path]::GetFileName($Image), $_.Exception.Message)
+  }
+}
+
 if ($SelfTest) {
   $fail = @()
   function Dev([string]$id, [string]$name = '', [string]$class = 'Net') {
@@ -644,8 +685,45 @@ if ($SelfTest) {
     [IO.File]::WriteAllText((Join-Path $autoDir 'modules.json'), '{not json')
     if ((Resolve-NekoModules (Get-AutoModules $autoDir).Spec).Chosen.Count -ne $NekoModules.Count) { $fail += 'auto: unreadable modules.json lost parts' }
   } finally { Remove-Item -LiteralPath $autoDir -Recurse -Force -ErrorAction SilentlyContinue }
+  $imageDir = Join-Path ([IO.Path]::GetTempPath()) ("nekodrop-image-test-" + [Guid]::NewGuid().ToString('N'))
+  $lock = $null
+  try {
+    $radio = Join-Path $imageDir 'radio'
+    New-Item -ItemType Directory -Path $radio -Force | Out-Null
+    $image = Join-Path $radio 'nekodrop-radio-rtl.exe'
+    [IO.File]::WriteAllText($image, 'previous radio')
+    if (Move-NekoImageIfLocked $image) { $fail += 'an unlocked executable was renamed' }
+    [IO.File]::WriteAllText((Join-Path $imageDir 'nekodrop-shell.dll.20261211192000.old'), 'old shell')
+    $unrelated = Join-Path $imageDir 'notes.dll.20261211192000.old'
+    [IO.File]::WriteAllText($unrelated, 'not an installer backup')
+    # Read access with delete sharing models the old image: cannot overwrite,
+    # but can rename it and write the new radio at the original path.
+    $lock = [IO.File]::Open($image, 'Open', 'Read', 'Delete')
+    $retired = Move-NekoImageIfLocked $image
+    if (-not $retired -or -not (Test-Path -LiteralPath $retired) -or (Test-Path -LiteralPath $image)) {
+      $fail += 'a locked executable was not moved aside'
+    } else {
+      [IO.File]::WriteAllText($image, 'replacement radio')
+      $lock.Dispose()
+      $lock = $null
+      Clear-NekoImageBackups $imageDir
+      if ((Test-Path -LiteralPath $retired) -or
+          (Test-Path -LiteralPath (Join-Path $imageDir 'nekodrop-shell.dll.20261211192000.old')) -or
+          -not (Test-Path -LiteralPath $unrelated) -or [IO.File]::ReadAllText($image) -ne 'replacement radio') {
+        $fail += 'installer backup cleanup affected the wrong files'
+      }
+    }
+  } finally {
+    if ($lock) { $lock.Dispose() }
+    Get-ChildItem -LiteralPath (Join-Path $imageDir 'radio') -File -ErrorAction SilentlyContinue |
+      ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath (Join-Path $imageDir 'radio') -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $imageDir -File -ErrorAction SilentlyContinue |
+      ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $imageDir -Force -ErrorAction SilentlyContinue
+  }
   if ($fail) { $fail | ForEach-Object { Write-Host "FAIL $_" }; exit 1 }
-  Write-Host 'install.ps1 self-test: card check, wireless selection, refusal message and card tables passed'
+  Write-Host 'install.ps1 self-test: card checks, wireless selection and locked-image upgrade passed'
   exit 0
 }
 
@@ -771,50 +849,13 @@ Step "copy to $Target" {
   # while keeping Users and AppContainer/Explorer read+execute access intact.
   & icacls.exe $Target /setowner "*S-1-5-32-544" | Out-Null
   & icacls.exe $Target /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX" "*S-1-15-2-1:(OI)(CI)RX" "*S-1-15-2-2:(OI)(CI)RX" | Out-Null
-  # The Explorer menu (nekodrop-shell.dll) is loaded by explorer.exe and its
-  # COM hosts, which are not ours to stop, so the copy failed on it five times
-  # in a row.  A loaded DLL can still be renamed: move it aside, Explorer keeps
-  # the old one until it restarts, and the new one is used from then on.
-  # Leftovers from earlier updates go now, or at the next restart if still loaded.
-  Get-ChildItem -LiteralPath $Target -Filter 'nekodrop-shell.dll.*.old' -ErrorAction SilentlyContinue |
-    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+  # Explorer and a radio with outstanding I/O can still hold the old image.
+  # Rename it before copying; clean up the retired image when it is no longer held.
+  Clear-NekoImageBackups $Target
   $shellDll = Join-Path $Target 'nekodrop-shell.dll'
-  if (Test-Path -LiteralPath $shellDll) {
-    try { [IO.File]::Open($shellDll, 'Open', 'ReadWrite', 'None').Dispose() }
-    catch {
-      $aside = "$shellDll.$((Get-Date).ToString('yyyyMMddHHmmss')).old"
-      try {
-        Move-Item -LiteralPath $shellDll $aside -Force -ErrorAction Stop
-        "    nekodrop-shell.dll is in use by Explorer: moved aside, replaced after the next sign-in"
-        if (-not ('NekoDrop.MoveLater' -as [type])) {
-          Add-Type -Namespace NekoDrop -Name MoveLater -MemberDefinition @'
-[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-public static extern bool MoveFileEx(string from, string to, int flags);
-'@
-        }
-        [NekoDrop.MoveLater]::MoveFileEx($aside, $null, 4) | Out-Null  # MOVEFILE_DELAY_UNTIL_REBOOT
-      } catch { "    nekodrop-shell.dll is in use and could not be moved aside: $($_.Exception.Message)" }
-    }
-  }
-  # A radio exe can be held by a SYSTEM process that will not die: a stuck
-  # WinUSB I/O leaves a zombie whose image is still mapped, so the copy cannot
-  # overwrite it. Windows still allows renaming a running image, so move it
-  # aside and replace it; the old image is removed at the next reboot.
-  if (-not ('NekoDrop.MoveLater' -as [type])) {
-    Add-Type -Namespace NekoDrop -Name MoveLater -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool MoveFileEx(string from, string to, int flags);'
-  }
-  Get-ChildItem -LiteralPath $Target -Recurse -Filter '*.exe' -Force -ErrorAction SilentlyContinue |
+  Get-NekoPayloadFiles $Target | Where-Object { $_.Extension -ieq '.exe' -or $_.FullName -ieq $shellDll } |
     ForEach-Object {
-      try {
-        $f = [IO.File]::Open($_.FullName, 'Open', 'ReadWrite', 'None'); $f.Close()
-      } catch {
-        $aside = "$($_.FullName).$((Get-Date).ToString('yyyyMMddHHmmss')).old"
-        try {
-          Move-Item -LiteralPath $_.FullName -Destination $aside -Force -ErrorAction Stop
-          [NekoDrop.MoveLater]::MoveFileEx($aside, $null, 4) | Out-Null  # MOVEFILE_DELAY_UNTIL_REBOOT
-          "    $($_.Name) is locked by a running process: moved aside, removed after the next reboot"
-        } catch { "    $($_.Name) is locked and could not be moved aside: $($_.Exception.Message)" }
-      }
+      if (Move-NekoImageIfLocked $_.FullName) { "    $($_.Name) was in use; moved the old file aside" }
     }
   # A file can stay locked a moment after its process exits (or a process may
   # have been started again meanwhile): retry, and say who holds it.
