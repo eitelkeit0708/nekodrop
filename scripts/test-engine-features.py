@@ -904,5 +904,215 @@ class OutboundFileIconTests(unittest.TestCase):
         self.assertEqual(seen_kwargs, [{'file_icon': jp2}, {}])
 
 
+class LocalAddressRotationTests(unittest.TestCase):
+    def test_watch_link_same_ifindex_rotates_in_place_and_updates_browser_filter(self):
+        eng = object.__new__(engine.Engine)
+        eng.events = mock.Mock()
+        eng.loopback = False
+        eng.stopping = threading.Event()
+        eng.scope = None
+        eng._lock = threading.Lock()
+        eng._link_poll_lock = threading.Lock()
+        eng._link_current = None
+        eng._next_bind = 0.0
+        eng.receiving = mock.Mock()
+        eng.receiving.server = None
+        order = []
+        eng.receiving.update_address.side_effect = lambda idx, addr: order.append(('receiving', idx, addr)) or True
+
+        def fake_start(_index, _addr):
+            eng.receiving.server = object()
+            return True
+
+        eng.receiving.start.side_effect = fake_start
+
+        eng.looking = engine.Looking(eng.events, None, None)
+        eng.looking.link = mock.Mock()
+        fake_browser = mock.Mock()
+        fake_browser.update_own_address.side_effect = lambda addr: order.append(('browser', addr))
+        eng.looking._browser = fake_browser
+        unnamed = engine.Peer('fe80::peer', 8770)
+        unnamed.next_probe = 999999.0
+        eng.looking._peers['fe80::peer'] = unnamed
+
+        states = iter([
+            (16, 'fe80::1111'),
+            (16, 'fe80::2222'),  # same ifIndex rotation -> in-place update
+            (17, 'fe80::3333'),  # different ifIndex -> full stop/restart
+        ])
+
+        def fake_found():
+            nxt = next(states, None)
+            if nxt is None:
+                eng.stopping.set()
+                return (17, 'fe80::3333')
+            return nxt
+
+        eng._found = fake_found
+        with mock.patch.object(eng.stopping, 'wait', side_effect=lambda _t: eng.stopping.is_set()):
+            eng._watch_link()
+
+        eng.receiving.update_address.assert_called_once_with(16, 'fe80::2222')
+        fake_browser.update_own_address.assert_called_once_with('fe80::2222')
+        self.assertEqual(order, [('browser', 'fe80::2222'), ('receiving', 16, 'fe80::2222')])
+        self.assertEqual(unnamed.next_probe, 0.0)
+        self.assertEqual(eng.looking.addr_gen, 1)
+        # Only initial up (ifIndex 16) and ifIndex change (17) emit 'link' and stop/restart;
+        # the same-ifIndex rotation (fe80::1111 -> fe80::2222) did neither.
+        self.assertEqual(eng.looking.link.call_args_list, [mock.call(16), mock.call(17)])
+        self.assertEqual(eng.events.say.call_args_list, [mock.call('link', up=True), mock.call('link', up=True)])
+
+    def test_sync_local_address_reconciles_rotation_synchronously(self):
+        eng = object.__new__(engine.Engine)
+        eng.events = mock.Mock()
+        eng.loopback = False
+        eng.stopping = threading.Event()
+        eng._lock = threading.Lock()
+        eng._link_poll_lock = threading.Lock()
+        eng._link_current = (16, 'fe80::1111')
+        eng._next_bind = 999.0
+        eng.receiving = mock.Mock()
+        order = []
+        eng.receiving.update_address.side_effect = lambda idx, addr: order.append(('receiving', idx, addr)) or True
+        eng.looking = engine.Looking(eng.events, None, None)
+        fake_browser = mock.Mock()
+        fake_browser.update_own_address.side_effect = lambda addr: order.append(('browser', addr))
+        eng.looking._browser = fake_browser
+        eng._found = mock.Mock(side_effect=[(16, 'fe80::2222'), (16, 'fe80::2222')])
+
+        self.assertTrue(eng.sync_local_address())
+        self.assertEqual(eng.looking.addr_gen, 1)
+        eng.receiving.update_address.assert_called_once_with(16, 'fe80::2222')
+        fake_browser.update_own_address.assert_called_once_with('fe80::2222')
+        self.assertEqual(order, [('browser', 'fe80::2222'), ('receiving', 16, 'fe80::2222')])
+        # Subsequent call with same address is a no-op (prevents false second-rotation detection).
+        self.assertFalse(eng.sync_local_address())
+        self.assertEqual(eng.looking.addr_gen, 1)
+
+    def test_probe_fast_retries_local_address_rotation_without_ble_repulse(self):
+        events = mock.Mock()
+        looking = engine.Looking(events, mock.Mock(), None)
+        looking.repulse_beacon = mock.Mock(return_value=True)
+        peer = engine.Peer('fe80::peer', 8770)
+        looking._peers['p1'] = peer
+        stop = threading.Event()
+        calls = [
+            sender.Unreachable('tcp:8770 [WinError 10053] software in your host machine aborted'),
+            ('Air iPhone', 'iPhone'),
+        ]
+
+        def fake_identity(*_args, **_kwargs):
+            nxt = calls.pop(0)
+            if isinstance(nxt, Exception):
+                raise nxt
+            return nxt
+
+        with mock.patch.object(sender, 'receiver_identity', side_effect=fake_identity), \
+                mock.patch.object(stop, 'wait', return_value=False) as wait_mock:
+            looking._probe('p1', peer, 16, stop)
+
+        self.assertEqual(peer.name, 'Air iPhone')
+        wait_mock.assert_called_once_with(1.8)
+        looking.repulse_beacon.assert_not_called()
+        events.say.assert_called_once_with('peer', id='p1', name='Air iPhone', model='iPhone', address='fe80::peer')
+
+    def test_sending_retries_rotation_past_initial_deadline_and_keeps_icon(self):
+        jp2 = b'\x00\x00\x00\x0cjP  \r\n\x87\n' + b'\x03' * 32
+        peer = SimpleNamespace(address='fe80::peer', port=8770, name='Air iPhone')
+        events = mock.Mock()
+        looking = engine.Looking(events, None, None)
+        looking.peer = mock.Mock(return_value=peer)
+        looking.find = mock.Mock(return_value=None)
+        looking.repulse_beacon = mock.Mock(return_value=True)
+        looking.keep_alive = mock.Mock()
+        looking.release_hold = mock.Mock()
+        sending = engine.Sending(events, SimpleNamespace(name='NekoPC'), looking, context=None)
+        watch = engine.SendWatch(events, 's-rot', 100)
+        watch.peer_key = 'p1'
+        sending._watches['s-rot'] = watch
+
+        clock = SimpleNamespace(now=100.0)
+        seen_icons = []
+
+        def fake_deliver(addr, port, scope, ctx, name, files, w, **kwargs):
+            seen_icons.append(kwargs.get('file_icon'))
+            if len(seen_icons) == 1:
+                clock.now += 14.0  # past initial 12 s retry_deadline, still inside 35 s hard_deadline
+                err = OSError('local address rotated')
+                err.winerror = 10053
+                raise err
+            w.connected(SimpleNamespace(sock=None))
+            w.accepted(100)
+            return engine.sender.SENT
+
+        with mock.patch.object(engine.sender, 'deliver', side_effect=fake_deliver), \
+                mock.patch.object(engine.time, 'monotonic', side_effect=lambda: clock.now), \
+                mock.patch.object(engine.time, 'sleep'):
+            sending._run(watch, peer, [], 16, file_icon=jp2)
+
+        self.assertEqual(seen_icons, [jp2, jp2])
+        looking.repulse_beacon.assert_any_call('send_rotated')
+        looking.repulse_beacon.assert_any_call('post_send')
+        events.say.assert_any_call('send', id='s-rot', state=engine.sender.SENT, total=100, done=100)
+
+    def test_sending_retries_mid_ask_rotation_abort_but_not_after_accept(self):
+        peer = SimpleNamespace(address='fe80::peer', port=8770, name='Air iPhone')
+        events = mock.Mock()
+        looking = engine.Looking(events, None, None)
+        looking.peer = mock.Mock(return_value=peer)
+        looking.find = mock.Mock(return_value=None)
+        looking.repulse_beacon = mock.Mock(return_value=True)
+        looking.keep_alive = mock.Mock()
+        looking.release_hold = mock.Mock()
+        sending = engine.Sending(events, SimpleNamespace(name='NekoPC'), looking, context=None)
+
+        # Case 1: aborted mid-/Ask (connected, not yet accepted) -> retries and succeeds.
+        w1 = engine.SendWatch(events, 's-mid-ask', 100)
+        w1.peer_key = 'p1'
+        sending._watches['s-mid-ask'] = w1
+        calls = []
+
+        def deliver_mid_ask(addr, port, scope, ctx, name, files, w):
+            calls.append(1)
+            w.connected(SimpleNamespace(sock=None))
+            if len(calls) == 1:
+                err = ConnectionAbortedError('software in your host machine aborted')
+                err.winerror = 10053
+                raise err
+            w.accepted(100)
+            return engine.sender.SENT
+
+        with mock.patch.object(engine.sender, 'deliver', side_effect=deliver_mid_ask), \
+                mock.patch.object(engine.time, 'sleep'):
+            sending._run(w1, peer, [], 16)
+
+        self.assertEqual(len(calls), 2)
+        events.say.assert_any_call('send', id='s-mid-ask', state=engine.sender.SENT, total=100, done=100)
+
+        # Case 2: aborted AFTER accepted (mid-upload) -> must NOT retry.
+        w2 = engine.SendWatch(events, 's-post-accept', 100)
+        w2.peer_key = 'p1'
+        sending._watches['s-post-accept'] = w2
+        calls2 = []
+
+        def deliver_post_accept(addr, port, scope, ctx, name, files, w):
+            calls2.append(1)
+            w.connected(SimpleNamespace(sock=None))
+            w.accepted(100)
+            err = ConnectionAbortedError('software in your host machine aborted')
+            err.winerror = 10053
+            raise err
+
+        with mock.patch.object(engine.sender, 'deliver', side_effect=deliver_post_accept), \
+                mock.patch.object(engine.time, 'sleep'):
+            sending._run(w2, peer, [], 16)
+
+        self.assertEqual(len(calls2), 1)
+        events.say.assert_any_call(
+            'send', id='s-post-accept', state='failed', total=100, reason='broken',
+            detail='software in your host machine aborted',
+        )
+
+
 if __name__ == '__main__':
     unittest.main()
