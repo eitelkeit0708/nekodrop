@@ -1936,6 +1936,37 @@ patch_once(
     'io_win.c drop stale packets from non-current link-local IPv6',
 )
 
+owl_peers_h = root / 'upstream' / 'owl' / 'src' / 'peers.h'
+owl_peers_c = root / 'upstream' / 'owl' / 'src' / 'peers.c'
+patch_once(
+    owl_peers_h,
+    'signed char last_rssi;',
+    '\tuint8_t version;\n'
+    '\tuint8_t devclass;\n',
+    '\tuint8_t version;\n'
+    '\tuint8_t devclass;\n'
+    '\tsigned char last_rssi;\n',
+    'owl peers.h record latest Action-frame RSSI per peer for black-hole watchdog',
+)
+patch_once(
+    owl_peers_c,
+    'peer->last_rssi = 0;',
+    '\tpeer->devclass = 0;\n'
+    '\tpeer->version = 0;\n',
+    '\tpeer->devclass = 0;\n'
+    '\tpeer->version = 0;\n'
+    '\tpeer->last_rssi = 0;\n',
+    'owl peers.c zero-initialize last_rssi in awdl_peer_new',
+)
+patch_once(
+    owl_rx_c,
+    'peer->last_rssi = rssi;',
+    '\tlog_trace("awdl_action: receive %s from %s (rssi %d)", awdl_frame_as_str(subtype), ether_ntoa(&peer->addr), rssi);\n',
+    '\tpeer->last_rssi = rssi;\n'
+    '\tlog_trace("awdl_action: receive %s from %s (rssi %d)", awdl_frame_as_str(subtype), ether_ntoa(&peer->addr), rssi);\n',
+    'owl rx.c store latest Action-frame RSSI on peer',
+)
+
 patch_once(
     owl_core_c,
     '#include "bh_watchdog.h"',
@@ -1958,7 +1989,8 @@ patch_once(
     '\n'
     'static void awdl_check_blackhole(struct daemon_state *state, const struct awdl_peer *peer,\n'
     '\t\t\t\t uint64_t now) {\n'
-    '\tif (!bh_watchdog_on_tx(&g_bh_wd, peer->addr.ether_addr_octet, now, peer->last_update))\n'
+    '\tif (!bh_watchdog_on_tx(&g_bh_wd, peer->addr.ether_addr_octet, now, peer->last_update,\n'
+    '\t\t\t       (int) peer->last_rssi))\n'
     '\t\treturn;\n'
     '\tstruct ether_addr old_mac = state->io.if_ether_addr;\n'
     '\tstruct ether_addr new_mac;\n'
@@ -1986,10 +2018,10 @@ patch_once(
     '\tsnprintf(old_s, sizeof(old_s), "%s", ether_ntoa(&old_mac));\n'
     '\tsnprintf(new_s, sizeof(new_s), "%s", ether_ntoa(&new_mac));\n'
     '\tsnprintf(peer_s, sizeof(peer_s), "%s", ether_ntoa(&peer->addr));\n'
-    '\tlog_warn("unicast black hole detected (%u unanswered tx over %llu ms while peer %s active); "\n'
+    '\tlog_warn("unicast black hole detected (%u unanswered tx over %llu ms while peer %s active, rssi=%d); "\n'
     '\t\t "rotated AWDL MAC %s -> %s (rotation #%u)",\n'
     '\t\t g_bh_wd.trigger_tx, (unsigned long long) (g_bh_wd.trigger_elapsed_us / 1000ULL),\n'
-    '\t\t peer_s, old_s, new_s, g_bh_wd.rotate_count);\n'
+    '\t\t peer_s, (int) peer->last_rssi, old_s, new_s, g_bh_wd.rotate_count);\n'
     '\t/* Briefly emit PSFs for 2.5 s alongside MIFs so an idle peer (present=3/16)\n'
     '\t * executes PEER_ADD(new_mac) promptly instead of waiting 10-18 s on MIF alone. */\n'
     '\tg_psf_burst_until_us = now + 2500000ULL;\n'

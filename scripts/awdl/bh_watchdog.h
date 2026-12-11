@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Unicast black-hole watchdog for Apple N1 / iOS 26 AWDL peers (#231).
+/* Unicast black-hole watchdog for Apple N1 / iOS 26 AWDL peers.
  *
  * Apple N1 firmware can silently drop all unicast frames from a cached peer
  * MAC after HW ACK (acked=1, 0 replies) while continuing to transmit AWDL
@@ -8,9 +8,8 @@
  * clean PEER_ADD entry.
  *
  * This header-only state machine detects that signature conservatively:
- *   1. Multiple reply-expecting unicast TX frames (IPv6 TCP excluding bare RST,
- *      or ICMPv6 Echo Request; excluding fire-and-forget mDNS QU UDP:5353) go
- *      unanswered over a sustained window (2.5 s when idle, 6.0 s if unicast RX
+ *   1. Multiple unicast TX frames sent to a specific peer with zero unicast RX
+ *      replies over a sustained window (2.5 s when idle, 6.0 s if unicast RX
  *      was active within the last 10 s so transient RF fades never interrupt
  *      an ongoing file transfer).
  *   2. That SAME peer continued sending AWDL Action frames at least 1.0 s
@@ -34,6 +33,11 @@
 #define BH_WD_BURST_RESET_US 15000000ULL
 #define BH_WD_COOLDOWN_US 15000000ULL
 #define BH_WD_FAIL_BACKOFF_US 5000000ULL
+/* Suppress global MAC rotation for distant/weak-signal peers (e.g. -85..-72 dBm
+ * in another room or neighbor apartment) whose unanswered TCP SYNs are RF loss
+ * (acked=0) rather than an Apple N1 black hole (acked=1). Values 0 or <= -127
+ * mean "RSSI unavailable" and are not suppressed. */
+#define BH_WD_MIN_RSSI_DBM (-68)
 
 struct bh_peer_slot {
 	uint8_t mac[6];
@@ -108,10 +112,15 @@ static inline int bh_watchdog_eth_expects_reply(const uint8_t *eth, int len) {
 
 /* Records one unicast Data TX to `dst_mac`. Returns 1 iff MAC rotation should
  * fire now; caller must then call bh_watchdog_note_rotated() or
- * bh_watchdog_note_failed() based on the real outcome. */
+ * bh_watchdog_note_failed() based on the real outcome.
+ * `peer_rssi` is the peer's latest Action-frame RSSI in dBm (0 or <= -127 if
+ * unavailable). */
 static inline int bh_watchdog_on_tx(struct bh_watchdog *wd, const uint8_t dst_mac[6],
-				    uint64_t now_us, uint64_t peer_last_action_us) {
+				    uint64_t now_us, uint64_t peer_last_action_us,
+				    int peer_rssi) {
 	if (!wd->enabled)
+		return 0;
+	if (peer_rssi > -127 && peer_rssi < BH_WD_MIN_RSSI_DBM)
 		return 0;
 
 	int idx = -1;

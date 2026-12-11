@@ -294,6 +294,7 @@ class SelfLoopbackFilter(unittest.TestCase):
         new_addr = ipaddress.IPv6Address('fe80::7ccc:11ff:fe22:3344')
         with patch.object(mdns, 'open_socket') as open_socket:
             announcer = mdns.Announcer(svc, 7)
+            self.addCleanup(announcer.stop)
             sock = open_socket.return_value
             announcer._mdns_retry_at = 999999.0  # transient backoff cleared on confirmed new IPv6
             announcer.update_address(f'{new_addr}%7')
