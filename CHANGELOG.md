@@ -6,11 +6,9 @@
 
 ---
 
-## v2.9.9 (Preview / 预览版)
+## v2.9.8 (Preview / 预览版)
 
 - **Apple ID 验证通过后，AirDrop 证书服务器断线时可以接着领证书。** NekoDrop 会重试，并保留已经通过验证的登录状态，不用再输一遍密码和验证码。 / NekoDrop retries AirDrop certificate requests after a connection failure and resumes from the verified Apple ID session without asking for the password or verification code again.
-
-## v2.9.8 (Preview / 预览版)
 
 - **修复安装包下载完、程序却还停在旧版本的问题。** 安装器不再调用本机的 C# 编译器，遇到占用中的旧程序文件会先换名，再装入新文件。 / Fixed an update that could download successfully but leave the old app installed. Setup now moves locked files aside without invoking the local C# compiler.
 
