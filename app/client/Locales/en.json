@@ -235,7 +235,7 @@
   "aid.noTool": "This build has no Apple ID sign-in",
   "aid.tokenWait": "Signed in to Apple ID. Waiting for the AirDrop token ({0}). Retrying in {1} seconds. Keep this window open.",
   "aid.certWait": "AirDrop certificate requested. Checking in {0} seconds (attempt {1}). Keep this window open.",
-  "aid.pending": "Signed in to Apple ID. The AirDrop identity for this sign-in is pending until Apple provides the token.",
+  "aid.pending": "Signed in to Apple ID. Your AirDrop identity is still pending.",
   "aid.done": "Signed in; the AirDrop identity is in use",
   "aid.macTitle": "Import a Mac certificate",
   "aid.macHint": "The export folder must contain certificate.pem, key.pem and validation_record.cms.",

@@ -362,7 +362,7 @@ public static class L
         ["aid.noTool"] = ("这个版本没有附带 Apple ID 登录组件", "This build has no Apple ID sign-in"),
         ["aid.tokenWait"] = ("Apple ID 已登录。正在等待 AirDrop 令牌（{0}），{1} 秒后自动重试。请保持窗口打开。", "Signed in to Apple ID. Waiting for the AirDrop token ({0}). Retrying in {1} seconds. Keep this window open."),
         ["aid.certWait"] = ("已提交 AirDrop 证书申请。将在 {0} 秒后第 {1} 次查询签发结果，请保持窗口打开。", "AirDrop certificate requested. Checking in {0} seconds (attempt {1}). Keep this window open."),
-        ["aid.pending"] = ("Apple ID 已登录，Apple 尚未发放 AirDrop 令牌。本次登录的 AirDrop 身份尚未生效。", "Signed in to Apple ID. The AirDrop identity for this sign-in is pending until Apple provides the token."),
+        ["aid.pending"] = ("Apple ID 已登录，正在等待 AirDrop 身份就绪。", "Signed in to Apple ID. Your AirDrop identity is still pending."),
         ["aid.done"] = ("已登录，AirDrop 身份已生效", "Signed in; the AirDrop identity is in use"),
         ["aid.macTitle"] = ("从 Mac 导入证书", "Import a Mac certificate"),
         ["aid.macHint"] = ("导出文件夹应包含 certificate.pem、key.pem 和 validation_record.cms。", "The export folder must contain certificate.pem, key.pem and validation_record.cms."),

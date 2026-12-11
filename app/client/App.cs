@@ -259,13 +259,34 @@ public sealed partial class App : Application
         _appleIdTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(2) };
         _appleIdTimer.Tick += async (_, _) =>
         {
-            _appleIdTimer.Interval = TimeSpan.FromHours(12);
-            if (!Settings.AppleIdOn || AppleIdentity.Source != "appleid") return;
+            _appleIdTimer.Stop();
             var before = AppleIdentity.CertificateUntil;
-            var result = await AppleIdSession.Refresh();
-            if (result == 0 && AppleIdentity.CertificateUntil != before) RestartEngine();
+            try
+            {
+                if (!Settings.AppleIdOn || AppleIdentity.Source != "appleid") return;
+                var result = await AppleIdSession.Refresh();
+                if (result == 0 && AppleIdentity.CertificateUntil != before)
+                {
+                    _settings?.ShowIdentity();
+                    RestartEngine();
+                }
+            }
+            finally
+            {
+                _appleIdTimer.Interval = Settings.AppleIdOn && AppleIdentity.Source == "appleid" && !AppleIdentity.Present
+                    ? TimeSpan.FromMinutes(15) : TimeSpan.FromHours(12);
+                _appleIdTimer.Start();
+            }
         };
         _appleIdTimer.Start();
+    }
+
+    internal void RetryPendingAppleId()
+    {
+        if (_appleIdTimer is not { } timer || AppleIdentity.Source != "appleid" || AppleIdentity.Present) return;
+        timer.Stop();
+        timer.Interval = TimeSpan.FromMinutes(2);
+        timer.Start();
     }
 
     /// <summary>Who can send to this PC, from the AirDrop mark: "off", "contacts" or "everyone".</summary>

@@ -235,7 +235,7 @@
   "aid.noTool": "這個版本沒有附帶 Apple ID 登入元件",
   "aid.tokenWait": "Apple ID 已登入。正在等候 AirDrop 權杖（{0}），{1} 秒後自動重試。請保持視窗開啟。",
   "aid.certWait": "已申請 AirDrop 憑證。將在 {0} 秒後第 {1} 次查詢簽發結果，請保持視窗開啟。",
-  "aid.pending": "Apple ID 已登入，Apple 尚未發放 AirDrop 權杖。本次登入的 AirDrop 身分尚未生效。",
+  "aid.pending": "Apple ID 已登入，正在等待 AirDrop 身分就緒。",
   "aid.done": "已登入，AirDrop 身份已生效",
   "aid.macTitle": "從 Mac 匯入憑證",
   "aid.macHint": "匯出資料夾須包含 certificate.pem、key.pem 和 validation_record.cms。",

@@ -235,7 +235,7 @@
   "aid.noTool": "이 구축에는 Apple ID 등록이 없습니다.",
   "aid.tokenWait": "Apple ID에 로그인했습니다. AirDrop 토큰을 기다리는 중입니다({0}). {1}초 후에 다시 시도합니다. 이 창을 열어 두세요.",
   "aid.certWait": "AirDrop 인증서를 요청했습니다. {0}초 후에 발급 상태를 확인합니다({1}번째 시도). 이 창을 열어 두세요.",
-  "aid.pending": "Apple ID에 로그인했습니다. Apple이 아직 토큰을 발급하지 않아 이번에 로그인한 AirDrop ID가 활성화되지 않았습니다.",
+  "aid.pending": "Apple ID에 로그인했습니다. AirDrop ID를 준비하고 있습니다.",
   "aid.done": "서명; AirDrop ID 사용 중입니다",
   "aid.macTitle": "Mac에서 인증서 가져오기",
   "aid.macHint": "폴더에 certificate.pem, key.pem, validation_record.cms가 있어야 합니다.",

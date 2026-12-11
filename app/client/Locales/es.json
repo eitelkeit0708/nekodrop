@@ -235,7 +235,7 @@
   "aid.noTool": "Esta configuración no tiene una firma de Apple ID",
   "aid.tokenWait": "Has iniciado sesión con tu Apple ID. Esperando el token de AirDrop ({0}). Se volverá a intentar en {1} segundos. Mantén abierta esta ventana.",
   "aid.certWait": "Se ha solicitado el certificado de AirDrop. Se comprobará su estado en {0} segundos (intento {1}). Mantén abierta esta ventana.",
-  "aid.pending": "Has iniciado sesión con tu Apple ID. La identidad de AirDrop de esta sesión está pendiente de que Apple envíe el token.",
+  "aid.pending": "Has iniciado sesión con tu Apple ID. Tu identidad de AirDrop aún está pendiente.",
   "aid.done": "Inscrito en; la identidad de AirDrop está en uso",
   "aid.macTitle": "Importar un certificado de Mac",
   "aid.macHint": "La carpeta debe contener certificate.pem, key.pem y validation_record.cms.",

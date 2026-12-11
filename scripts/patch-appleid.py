@@ -829,3 +829,117 @@ if new not in text:
         sys.exit('main.rs: deferred token recovery moved')
     text = text.replace(old, new, 1)
 path.write_text(text, encoding='utf-8')
+
+# The account and AirDrop app token can already be valid when only the AIDC
+# certificate host is unreachable. Keep the existing session for --refresh;
+# an AIDC connection failure is not evidence of an expired app token.
+path = pathlib.Path(sys.argv[1]) / 'crates' / 'appleid' / 'src' / 'aidc.rs'
+text = path.read_text(encoding='utf-8')
+AIDC_MARK = 'nekodrop: distinguish AIDC transport failure from refusal'
+if AIDC_MARK not in text:
+    old = '/// 이 AirDrop 앱 토큰의 Apple ID로 쓰는 aidc.apple.com.'
+    new = '''// nekodrop: distinguish AIDC transport failure from refusal
+const AIDC_UNREACHABLE: &str = "cannot reach Apple's AirDrop certificate server";
+const AIDC_CONNECT_FAILED: &str = "connection failed";
+
+pub fn is_unreachable(error: &str) -> bool {
+    error.starts_with(AIDC_UNREACHABLE)
+}
+
+fn request_error(service: &str, error: reqwest::Error) -> String {
+    if error.is_connect() {
+        format!("{AIDC_UNREACHABLE} ({service}: {AIDC_CONNECT_FAILED})")
+    } else if error.is_timeout() {
+        format!("{AIDC_UNREACHABLE} ({service}: request timed out)")
+    } else {
+        format!("{service}: {error}")
+    }
+}
+
+''' + old
+    if text.count(old) != 1:
+        sys.exit('aidc.rs: Aidc declaration moved')
+    text = text.replace(old, new, 1)
+    old = 'let res = req.body(body.to_string()).send().await.map_err(|e| e.to_string())?;'
+    new = 'let res = req.body(body.to_string()).send().await.map_err(|e| request_error(service, e))?;'
+    if text.count(old) != 1:
+        sys.exit('aidc.rs: certificate request moved')
+    text = text.replace(old, new, 1)
+    old = '        let created = self.call("createCertificate", json!({ "csr": csr }), anisette).await?;'
+    new = '''        let mut connect_retry = 0;
+        let delays = [3, 8];
+        let created = loop {
+            match self.call("createCertificate", json!({ "csr": csr }), anisette).await {
+                Ok(created) => break created,
+                // A connection failure precedes sending the CSR. A read timeout
+                // may follow a successful submission, so don't replay it here.
+                Err(e) if connect_retry < delays.len() && is_unreachable(&e) && e.ends_with("connection failed)") => {
+                    let wait = delays[connect_retry];
+                    connect_retry += 1;
+                    say!("{e}; retrying the certificate request in {wait} s");
+                    tokio::time::sleep(Duration::from_secs(wait)).await;
+                }
+                Err(e) => return Err(e),
+            }
+        };'''
+    if text.count(old) != 1:
+        sys.exit('aidc.rs: createCertificate call moved')
+    text = text.replace(old, new, 1)
+    old = 'tries < 4 && (e.contains("error sending request") || e.contains("HTTP 50"))'
+    new = 'tries < 4 && (is_unreachable(&e) || e.contains("error sending request") || e.contains("HTTP 50"))'
+    if text.count(old) != 1:
+        sys.exit('aidc.rs: fetchCertificate retry moved')
+    text = text.replace(old, new, 1)
+    old = '    fn makes_a_request_for_its_key() {'
+    new = '''    fn classifies_certificate_connection_failure() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap();
+        drop(server);
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let err = runtime.block_on(async {
+            reqwest::Client::builder().no_proxy().connect_timeout(Duration::from_secs(2))
+                .build().unwrap().get(format!("http://{addr}/")).send().await.unwrap_err()
+        });
+        let error = request_error("createCertificate", err);
+        assert!(is_unreachable(&error));
+        assert!(error.ends_with("connection failed)"));
+        assert!(!is_unreachable("createCertificate refused: 401 unauthorized"));
+    }
+
+    #[test]
+''' + old
+    if text.count(old) != 1:
+        sys.exit('aidc.rs: request test moved')
+    text = text.replace(old, new, 1)
+    path.write_text(text, encoding='utf-8')
+
+path = pathlib.Path(sys.argv[1]) / 'crates' / 'appleid' / 'src' / 'main.rs'
+text = path.read_text(encoding='utf-8')
+if AIDC_MARK not in text:
+    old = '    aidc::Aidc::new(&token).issue(&dir, &model, &mut anisette).await?;'
+    new = '''    // nekodrop: distinguish AIDC transport failure from refusal
+    match aidc::Aidc::new(&token).issue(&dir, &model, &mut anisette).await {
+        Ok(()) => {}
+        Err(e) if aidc::is_unreachable(&e) => {
+            say!("{e}; saved the sign-in to finish later");
+            return Ok(SignedIn::Later);
+        }
+        Err(e) => return Err(e),
+    }'''
+    if text.count(old) != 1:
+        sys.exit('main.rs: sign-in certificate request moved')
+    text = text.replace(old, new, 1)
+    old = '            Err(first) => say!("with the saved app token: {first}; buying a new one"),'
+    new = '''            Err(first) if aidc::is_unreachable(&first) => {
+                say!("{first}; keeping the saved sign-in");
+                return 1;
+            }
+''' + old
+    if text.count(old) != 1:
+        sys.exit('main.rs: saved app token renewal moved')
+    text = text.replace(old, new, 1)
+    old = 'signed in; the AirDrop token comes later (--refresh)'
+    if text.count(old) != 1:
+        sys.exit('main.rs: deferred sign-in log moved')
+    text = text.replace(old, 'signed in; AirDrop identity is pending (--refresh)', 1)
+    path.write_text(text, encoding='utf-8')
